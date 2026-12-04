@@ -92,6 +92,7 @@ spec:
               - { key: logic.py, path: logic.py }
               - { key: tmdb.py, path: tmdb.py }
               - { key: i18n.py, path: i18n.py }
+              - { key: notify.py, path: notify.py }
               - { key: static-index.html, path: static/index.html }
               - { key: static-app.js, path: static/app.js }
               - { key: static-style.css, path: static/style.css }

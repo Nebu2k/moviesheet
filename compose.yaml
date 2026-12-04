@@ -4,7 +4,8 @@
 #   mkdir -p data && docker compose up -d      # http://localhost:8080
 #
 # Settings go into a .env file next to this one (TMDB_TOKEN=..., and
-# FILMREGAL_REGION / FILMREGAL_LANGUAGE outside Germany).
+# FILMREGAL_REGION / FILMREGAL_LANGUAGE outside Germany, FILMREGAL_NOTIFY_URL
+# and FILMREGAL_URL for notifications).
 services:
   filmregal:
     image: python:3.13.9-slim-trixie
@@ -17,6 +18,8 @@ services:
       FILMREGAL_REGION: ${FILMREGAL_REGION:-DE}
       FILMREGAL_LANGUAGE: ${FILMREGAL_LANGUAGE:-de-DE}
       TMDB_TOKEN: ${TMDB_TOKEN:-}
+      FILMREGAL_NOTIFY_URL: ${FILMREGAL_NOTIFY_URL:-}
+      FILMREGAL_URL: ${FILMREGAL_URL:-}
       PYTHONDONTWRITEBYTECODE: "1"
     volumes:
       - ./app:/srv/app:ro

@@ -59,8 +59,18 @@ Betrieb stehen in der [`README.md`](README.md).
   Shops. Für Preise verlinkt die Titelseite die Suche bei JustWatch, wo die
   Region bekannt ist, sonst die Angebote bei TMDB.
 - Die Angebote holt der Server stündlich im Hintergrund für alle Titel (je
-  Titel höchstens einmal die Woche), damit die Empfehlungen nicht auf TMDB
-  warten.
+  Titel höchstens einmal die Woche, auf einer Merkliste täglich), damit die
+  Empfehlungen nicht auf TMDB warten.
+- **Benachrichtigungen** (nur mit `FILMREGAL_NOTIFY_URL`): Läuft ein Titel
+  von einer Merkliste neu bei einem eigenen Dienst, oder bekommt eine Serie,
+  die jemand angefangen hat, eine neue Staffel, merkt sich der Server das als
+  Neuigkeit und schickt sie stündlich als JSON an den Webhook, je Titel und
+  Dienst bzw. Staffel genau einmal. Neu heißt: Der Vergleich alter mit neuen
+  Angeboten nach den aktuellen Einstellungen, ein neu angehakter Dienst löst
+  also nichts aus. Ab vier Titeln auf einmal kommt eine Sammelnachricht. Ist
+  der Webhook nicht erreichbar, versucht der Server es zwei Tage lang weiter.
+  Die Nachricht nennt die Personen, für die es gilt, und verlinkt den Titel
+  (`#title/<id>`), wenn `FILMREGAL_URL` gesetzt ist.
 
 ## 4. Sprachen und Regionen
 

@@ -92,6 +92,19 @@ CREATE TABLE IF NOT EXISTS skip (
   poster_path TEXT,
   PRIMARY KEY (person_id, kind, tmdb_id)
 );
+-- News for the webhook (FILMREGAL_NOTIFY_URL): a title on a watchlist newly
+-- on the household's services (detail: the service), or a new season of a
+-- series someone started (detail: the season). Each one once; sent_at stays
+-- NULL until the webhook took it.
+CREATE TABLE IF NOT EXISTS notice (
+  movie_id INTEGER NOT NULL REFERENCES movie(id) ON DELETE CASCADE,
+  event TEXT NOT NULL CHECK (event IN ('available', 'new_season')),
+  detail TEXT NOT NULL,
+  people TEXT NOT NULL DEFAULT '[]',
+  created_at TEXT NOT NULL,
+  sent_at TEXT,
+  PRIMARY KEY (movie_id, event, detail)
+);
 CREATE TABLE IF NOT EXISTS setting (
   key TEXT PRIMARY KEY,
   value TEXT NOT NULL
@@ -447,6 +460,29 @@ def cache_providers(con, movie_id, region, payload):
         con.execute('INSERT INTO provider_cache VALUES (?, ?, ?, ?) ON CONFLICT(movie_id, region) DO UPDATE SET '
                     'payload = excluded.payload, fetched_at = excluded.fetched_at',
                     (movie_id, region, json.dumps(payload, ensure_ascii=False), now_iso()))
+
+
+# ---------- notices ----------
+
+def add_notice(con, movie_id, event, detail, people):
+    with con:
+        con.execute('INSERT OR IGNORE INTO notice(movie_id, event, detail, people, created_at) VALUES (?, ?, ?, ?, ?)',
+                    (movie_id, event, str(detail), json.dumps(list(people)), now_iso()))
+
+
+def pending_notices(con, since):
+    """Unsent notices from since on, oldest first, with their title."""
+    rows = con.execute(
+        'SELECT n.movie_id, n.event, n.detail, n.people, n.created_at, m.title, m.kind, m.poster_path '
+        'FROM notice n JOIN movie m ON m.id = n.movie_id WHERE n.sent_at IS NULL AND n.created_at >= ? '
+        'ORDER BY n.created_at, n.movie_id', (since,))
+    return [{**dict(r), 'people': json.loads(r['people'])} for r in rows]
+
+
+def mark_sent(con, rows):
+    with con:
+        con.executemany('UPDATE notice SET sent_at = ? WHERE movie_id = ? AND event = ? AND detail = ?',
+                        [(now_iso(), r['movie_id'], r['event'], r['detail']) for r in rows])
 
 
 # ---------- people ----------

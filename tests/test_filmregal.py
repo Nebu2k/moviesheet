@@ -3,6 +3,7 @@
 No network: TMDB stays off.
 """
 import json
+from pathlib import Path
 import os
 import sqlite3
 import tempfile
@@ -16,7 +17,7 @@ from unittest import mock
 os.environ['FILMREGAL_QUIET'] = '1'
 os.environ.pop('TMDB_TOKEN', None)
 
-from app import db, logic, seed, server, tmdb  # noqa: E402
+from app import db, i18n, logic, notify, seed, server, tmdb  # noqa: E402
 
 MEMBERS = ['Alex', 'Kim', 'Robin']
 PEOPLE = MEMBERS + ['Jo']
@@ -398,6 +399,57 @@ class FskTest(unittest.TestCase):
         lists = {'film': {28: 'Action', 12: 'Abenteuer', 18: 'Drama'}, 'serie': {10759: 'Action & Adventure', 18: 'Drama'}}
         with mock.patch.object(tmdb, 'genre_list', lists.get), mock.patch.dict(tmdb.GENRE_NAMES, clear=True):
             self.assertEqual(['Action', 'Abenteuer', 'Drama'], tmdb.genres([10759, 18, 28, 99], 'serie'))
+
+
+def offers(*flatrate):
+    return {'flatrate': [{'id': i, 'name': n, 'logo': None} for i, n in flatrate],
+            'free': [], 'ads': [], 'rent': [], 'buy': [], 'link': None}
+
+
+class KubernetesBaseTest(unittest.TestCase):
+    def test_every_app_file_is_in_the_configmap(self):
+        import re
+        root = Path(__file__).resolve().parent.parent
+        kust = (root / 'kustomization.yaml').read_text()
+        sources = dict(re.findall(r'^\s+- ([\w.-]+)=(app/\S+)$', kust, re.M))
+        items = set(re.findall(r'\{ key: ([\w.-]+), path:', (root / 'deploy/kubernetes/deployment.yaml').read_text()))
+        files = {str(f.relative_to(root)) for f in (root / 'app').rglob('*')
+                 if f.is_file() and '__pycache__' not in f.parts and f.name != 'seed.py'}
+        self.assertEqual(files, set(sources.values()), 'kustomization.yaml configMapGenerator')
+        self.assertEqual(set(sources), items, 'volume items in deploy/kubernetes/deployment.yaml')
+
+
+class NoticeTest(unittest.TestCase):
+    def test_only_services_that_are_new_count(self):
+        prefs = {'mine': {'netflix', 'disney+'}, 'stores': set(), 'free_all': False, 'buy': False}
+        self.assertEqual([], logic.newly_available(None, offers((8, 'Netflix')), prefs), 'first look: nothing to compare')
+        self.assertEqual(['Netflix'], logic.newly_available(offers((9, 'Amazon Prime Video')), offers((8, 'Netflix')), prefs))
+        self.assertEqual([], logic.newly_available(offers((8, 'Netflix')), offers((1796, 'Netflix basic with Ads')), prefs),
+                         'another plan of the same service')
+        self.assertEqual([], logic.newly_available(offers(), offers((9, 'Amazon Prime Video')), prefs), 'not one of yours')
+
+    def test_started_by_leaves_out_no_interest(self):
+        m = {'viewings': [{'present': ['Kim', 'Robin'], 'season': 1}, {'present': ['Alex'], 'season': None}],
+             'no_interest': ['Robin']}
+        self.assertEqual(['Kim'], logic.started_by(m))
+
+    def test_messages_in_german(self):
+        row = lambda i, event, detail, people=('Kim',), title='Dune': {
+            'movie_id': i, 'event': event, 'detail': detail, 'people': list(people), 'title': title,
+            'kind': 'film', 'poster_path': '/p.jpg', 'created_at': ''}
+        self.assertEqual('Kim, Robin und Jo', i18n.join('de', ['Kim', 'Robin', 'Jo']))
+        with mock.patch.object(notify, 'PAGE', 'https://filme.example'):
+            (msg, covered), (season, _) = notify.messages(
+                [row(1, 'available', 'Netflix', ('Kim', 'Robin')), row(1, 'available', 'Disney Plus', ('Kim', 'Robin')),
+                 row(2, 'new_season', '3', title='Andor')], 'de')
+        self.assertEqual('„Dune“ läuft jetzt bei Netflix und Disney Plus, für Kim und Robin.', msg['message'])
+        self.assertEqual(('https://filme.example/#title/1', 'https://image.tmdb.org/t/p/w342/p.jpg', 2),
+                         (msg['url'], msg['image'], len(covered)))
+        self.assertEqual('„Andor“: Staffel 3 ist da, für Kim.', season['message'])
+        many = notify.messages([row(i, 'available', 'Netflix', title=f'T{i}') for i in range(1, 5)], 'de')
+        self.assertEqual(1, len(many), 'four titles at once make one message')
+        self.assertEqual('4 Titel von euren Merklisten laufen jetzt bei euren Diensten: T1, T2, T3 und T4', many[0][0]['message'])
+        self.assertEqual(4, len(many[0][1]))
 
 
 class ApiTest(unittest.TestCase):
@@ -782,6 +834,48 @@ class ApiTest(unittest.TestCase):
         self.assertEqual({'Trickfilm', 'Krimi'}, titles('who=Kim,Jo'))
         self.assertIsNone(get('who=Kim')['age_limit'])
         self.assertEqual(set(mine), titles('who=Kim'))
+
+    def test_notices_reach_the_webhook_once(self):
+        sent, fail = [], []
+
+        def post(payload, url=None):
+            if fail:
+                raise OSError('down')
+            sent.append(payload)
+        mid = db.add_movie(server.CON, 'Dune', 2021, {'tmdb_id': 438631, 'title': 'Dune', 'poster_path': '/d.jpg'})
+        db.set_want(server.CON, mid, 'Kim', True)
+        sid = db.add_movie(server.CON, 'Andor', 2022, {'tmdb_id': 83867, 'title': 'Andor', 'seasons': 2}, kind='serie')
+        db.add_viewing(server.CON, sid, ['Robin'], None, season=1)
+        db.cache_providers(server.CON, mid, server.REGION, offers((9, 'Amazon Prime Video')))
+        with server.CON:
+            server.CON.execute("UPDATE provider_cache SET fetched_at = '2020-01-01T00:00:00+00:00'")
+            server.CON.execute("UPDATE movie SET tmdb_checked_at = NULL")
+        self.call('PUT', '/api/settings', {'my_providers': [8]})
+
+        def cleanup():
+            self.call('PUT', '/api/settings', {'my_providers': []})
+            for i in (mid, sid):
+                self.call('DELETE', f'/api/movies/{i}')
+        self.addCleanup(cleanup)
+        for patcher in (mock.patch.object(notify, 'URL', 'http://hook.test/'), mock.patch.object(notify, 'post', post),
+                        mock.patch.dict(server.CATALOG, {'items': [{'id': 8, 'name': 'Netflix'}]}),
+                        mock.patch.object(tmdb, 'enabled', lambda: True),
+                        mock.patch.object(tmdb, 'providers', lambda i, kind='film': offers((8, 'Netflix'))),
+                        mock.patch.object(tmdb, 'details', lambda i, kind='film': {'seasons': 3, 'series_status': 'Returning Series'})):
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+        server.refresh_series()
+        server.warm_providers()
+        fail.append(True)
+        server.send_notices()
+        self.assertEqual([], sent, 'webhook down: nothing marked as sent')
+        fail.clear()
+        server.send_notices()
+        self.assertEqual({'„Dune“ läuft jetzt bei Netflix, für Kim.', '„Andor“: Staffel 3 ist da, für Robin.'},
+                         {p['message'] for p in sent})
+        server.send_notices()
+        self.assertEqual(2, len(sent), 'each notice once')
 
     def test_static_files_and_no_path_escape(self):
         with urllib.request.urlopen(self.base + '/') as res:

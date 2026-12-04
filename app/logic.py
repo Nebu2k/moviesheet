@@ -362,6 +362,28 @@ def match_offers(payload, prefs):
     return {'watch': watch, 'shop': shop}
 
 
+def newly_available(old, new, prefs):
+    """Services in new where the household can watch a title and could not
+    in old, by name; none when old is unknown."""
+    if old is None:
+        return []
+    before = {provider_family(p['name']) for p in match_offers(old, prefs)['watch']}
+    out = {}
+    for p in match_offers(new, prefs)['watch']:
+        out.setdefault(provider_family(p['name']), p['name'])
+    return [name for fam, name in out.items() if fam not in before]
+
+
+def started_by(movie):
+    """Who finished at least one season of a series and did not say no
+    interest."""
+    names = []
+    for v in movie['viewings']:
+        if v.get('season'):
+            names += [n for n in v['present'] if n not in names]
+    return [n for n in names if n not in (movie.get('no_interest') or [])]
+
+
 def offer_groups(payload, prefs):
     """The offers of one title for its page, one entry per service and
     kind; mine marks what the household ticked."""

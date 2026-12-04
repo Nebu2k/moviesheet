@@ -1,6 +1,7 @@
-"""Server messages for the page. Written in English; TEXTS holds the
-translations, picked per request from the Accept-Language header the page
-sends. Messages only API callers see stay English.
+"""Server messages for the page and the notifications. Written in English;
+TEXTS holds the translations, picked per request from the Accept-Language
+header the page sends (notifications: FILMREGAL_LANGUAGE). Messages only
+API callers see stay English.
 
 A new language: add a dict under its code, and app/static/lang/<code>.js.
 """
@@ -27,9 +28,15 @@ TEXTS = {
         'No interest needs a title from TMDB': 'Kein Interesse geht nur bei Titeln aus TMDB',
         'Request too large': 'Anfrage zu groß',
         'External service unreachable: {error}': 'Externer Dienst nicht erreichbar: {error}',
+        '{title} is now on {services}, for {names}.': '„{title}“ läuft jetzt bei {services}, für {names}.',
+        '{title}: season {season} is out, for {names}.': '„{title}“: Staffel {season} ist da, für {names}.',
+        '{count} titles on your watchlists are now on your services: {titles}':
+            '{count} Titel von euren Merklisten laufen jetzt bei euren Diensten: {titles}',
+        'Test from Filmregal: notifications arrive.': 'Test von Filmregal: Benachrichtigungen kommen an.',
     },
 }
 LANGUAGES = ('en', *TEXTS)
+AND = {'de': 'und'}
 
 
 def language(accept):
@@ -39,6 +46,12 @@ def language(accept):
         if code in LANGUAGES:
             return code
     return 'en'
+
+
+def join(lang, items):
+    """'A, B and C' in the language."""
+    items = [str(i) for i in items]
+    return f"{', '.join(items[:-1])} {AND.get(lang, 'and')} {items[-1]}" if len(items) > 1 else ''.join(items)
 
 
 def text(lang, template, params=None):

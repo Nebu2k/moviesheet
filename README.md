@@ -19,6 +19,8 @@ a page without a framework. The page speaks German and English.
   you show all. A help, not parental control: there is no login.
 - **Streaming offers** per title, with your services and shops ticked in the
   settings.
+- **Notifications** to a webhook when a title on a watchlist arrives on your
+  services, or a series someone started gets a new season.
 
 ## Run it
 
@@ -90,6 +92,8 @@ on the internet as it is.
 | `TMDB_TOKEN` | | TMDB "API Read Access Token" from [your TMDB account](https://www.themoviedb.org/settings/api), free for non-commercial use. Without it you add titles by hand, without posters, search, streaming offers or catch up. |
 | `FILMREGAL_REGION` | `DE` | Country for streaming offers and age ratings (ISO 3166-1: `US`, `GB`, `AT`, …) |
 | `FILMREGAL_LANGUAGE` | `de-DE` | Language of titles, overviews and genres from TMDB (`en-US`, …). Stored with each title, so a change applies to titles added afterwards. |
+| `FILMREGAL_NOTIFY_URL` | | Webhook for notifications: a JSON POST with `title`, `message`, `event` and `people`, plus `url` and `image` (the poster) when known. Home Assistant (a webhook trigger) and Gotify take it as it is. `python3 -m app.notify` sends a test. |
+| `FILMREGAL_URL` | | The page's address, for links in notifications |
 | `FILMREGAL_DB` | `data/filmregal.db` | Database file |
 | `FILMREGAL_HOST`, `FILMREGAL_PORT` | `127.0.0.1`, `8080` | Address to listen on |
 

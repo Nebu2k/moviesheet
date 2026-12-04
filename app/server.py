@@ -18,7 +18,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
-from . import db, i18n, logic, tmdb
+from . import db, i18n, logic, notify, tmdb
 
 STATIC = Path(__file__).parent / 'static'
 REGION = tmdb.REGION
@@ -27,6 +27,8 @@ PRICE_SEARCH = {'DE': 'https://www.justwatch.com/de/Suche?q=', 'AT': 'https://ww
                 'CH': 'https://www.justwatch.com/ch/Suche?q=', 'US': 'https://www.justwatch.com/us/search?q=',
                 'GB': 'https://www.justwatch.com/uk/search?q='}
 PROVIDER_TTL = timedelta(days=7)
+WANTED_TTL = timedelta(days=1)  # titles on a watchlist, for notices
+NOTICE_DAYS = 2  # a notice the webhook did not take by then is dropped
 SERIES_TTL = timedelta(days=1)
 AGE_TTL = timedelta(days=30)
 KINDS = ('film', 'serie')
@@ -233,21 +235,33 @@ def post_want(movie_id, b):
     return get_movie(movie_id)
 
 
-def fresh_enough(cached, fetched):
+def fresh_enough(movie, cached, fetched):
     # Offers cached before free and ads were kept count as stale.
+    ttl = WANTED_TTL if movie.get('wanted_by') else PROVIDER_TTL
     return (cached is not None and 'ads' in cached
-            and datetime.fromisoformat(fetched) > datetime.now(timezone.utc) - PROVIDER_TTL)
+            and datetime.fromisoformat(fetched) > datetime.now(timezone.utc) - ttl)
+
+
+def store_offers(movie, fresh, p=None):
+    """Cache fresh offers. A title on a watchlist that is newly on the
+    household's services becomes a notice."""
+    old, _ = db.cached_providers(CON, movie['id'], REGION)
+    db.cache_providers(CON, movie['id'], REGION, fresh)
+    if notify.URL and movie.get('wanted_by'):
+        for name in logic.newly_available(old, fresh, p or prefs()):
+            db.add_notice(CON, movie['id'], 'available', name, movie['wanted_by'])
 
 
 def providers_for(movie):
-    """Streaming offers for one title, cached for a week. None without TMDB."""
+    """Streaming offers for one title, cached for a week (a day when it is
+    on a watchlist). None without TMDB."""
     if not (tmdb.enabled() and movie.get('tmdb_id')):
         return None
     cached, fetched = db.cached_providers(CON, movie['id'], REGION)
-    if fresh_enough(cached, fetched):
+    if fresh_enough(movie, cached, fetched):
         return cached
     fresh = tmdb.providers(movie['tmdb_id'], movie['kind'])
-    db.cache_providers(CON, movie['id'], REGION, fresh)
+    store_offers(movie, fresh)
     return fresh
 
 
@@ -316,20 +330,25 @@ def refresh_series():
             print(f'TMDB series refresh {s["id"]}: {e.__class__.__name__}', flush=True)
             continue
         with LOCK:
+            m = db.movie(CON, s['id'])
             db.update_series(CON, s['id'], fresh)
+            fans = logic.started_by(m) if m else []
+            if notify.URL and fans and m['seasons'] and (fresh.get('seasons') or 0) > m['seasons']:
+                db.add_notice(CON, m['id'], 'new_season', fresh['seasons'], fans)
 
 
 def warm_providers():
-    """Streaming offers of every title, renewed when older than a week, so
-    the recommendations read them from the cache."""
+    """Streaming offers of every title, renewed when older than a week (a
+    day on a watchlist), so the recommendations read them from the cache."""
     if not tmdb.enabled():
         return
     with LOCK:
         due = []
         for m in db.movies(CON):
             cached, fetched = db.cached_providers(CON, m['id'], REGION)
-            if m['tmdb_id'] and not fresh_enough(cached, fetched):
+            if m['tmdb_id'] and not fresh_enough(m, cached, fetched):
                 due.append(m)
+        p = prefs()
     for m in due:
         try:
             fresh = tmdb.providers(m['tmdb_id'], m['kind'])
@@ -338,7 +357,25 @@ def warm_providers():
             continue
         with LOCK:
             if db.movie(CON, m['id']):
-                db.cache_providers(CON, m['id'], REGION, fresh)
+                store_offers(m, fresh, p)
+
+
+def send_notices():
+    """Post pending notices to the webhook; when it fails, the rest waits
+    for the next round, for NOTICE_DAYS at most."""
+    if not notify.URL:
+        return
+    since = (datetime.now(timezone.utc) - timedelta(days=NOTICE_DAYS)).replace(microsecond=0).isoformat()
+    with LOCK:
+        rows = db.pending_notices(CON, since)
+    for payload, covered in notify.messages(rows):
+        try:
+            notify.post(payload)
+        except OSError as e:
+            print(f'Notification webhook: {e.__class__.__name__}', flush=True)
+            return
+        with LOCK:
+            db.mark_sent(CON, covered)
 
 
 def backfill_fsk():
@@ -362,6 +399,7 @@ def refresh_loop():
         backfill_fsk()
         refresh_series()
         warm_providers()
+        send_notices()
         threading.Event().wait(3600)
 
 

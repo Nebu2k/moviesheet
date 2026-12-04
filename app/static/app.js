@@ -1111,6 +1111,13 @@
   // Unknown fragments (the skip link) keep the tab.
   function readHash() {
     const raw = location.hash.slice(1);
+    // #title/12 opens a title, as a notification links it.
+    const link = raw.match(/^title\/(\d+)$/);
+    if (link) {
+      history.replaceState(null, '', `#${state.tab}`);
+      openMovie(Number(link[1])).catch((e) => alert(e.message));
+      return;
+    }
     const tab = OLD_TABS[raw] || raw;
     if (TABS.includes(tab)) state.tab = tab;
     else if (!raw) state.tab = 'watched';
