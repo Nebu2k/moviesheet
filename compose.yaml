@@ -1,0 +1,34 @@
+# Filmregal with Docker Compose: the official python image runs the code
+# from ./app, the database lives in ./data. See README.md.
+#
+#   mkdir -p data && docker compose up -d      # http://localhost:8080
+#
+# Settings go into a .env file next to this one (TMDB_TOKEN=..., and
+# FILMREGAL_REGION / FILMREGAL_LANGUAGE outside Germany).
+services:
+  filmregal:
+    image: python:3.13.9-slim-trixie
+    command: ["python", "-m", "app.server"]
+    working_dir: /srv
+    user: "${FILMREGAL_UID:-1000}:${FILMREGAL_GID:-1000}"
+    environment:
+      FILMREGAL_HOST: 0.0.0.0
+      FILMREGAL_DB: /data/filmregal.db
+      FILMREGAL_REGION: ${FILMREGAL_REGION:-DE}
+      FILMREGAL_LANGUAGE: ${FILMREGAL_LANGUAGE:-de-DE}
+      TMDB_TOKEN: ${TMDB_TOKEN:-}
+      PYTHONDONTWRITEBYTECODE: "1"
+    volumes:
+      - ./app:/srv/app:ro
+      - ./data:/data
+    # Reachable from your network. There is no login: keep it off the internet.
+    ports:
+      - "8080:8080"
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
+    cap_drop: [ALL]
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/healthz')"]
+      interval: 30s

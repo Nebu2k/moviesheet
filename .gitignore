@@ -1,0 +1,8 @@
+data/
+__pycache__/
+*.pyc
+.DS_Store
+# Settings with the TMDB token, read by compose.yaml.
+.env
+# Unsealed Kubernetes secrets never go into git.
+*-unsealed.yaml

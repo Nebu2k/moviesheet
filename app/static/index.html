@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Filmregal</title>
+  <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="style.css">
+  <script src="lang/en.js" defer></script>
+  <script src="lang/de.js" defer></script>
+  <script src="app.js" defer></script>
+</head>
+<body>
+  <a class="skip" href="#content" data-t="skip">Skip to content</a>
+  <header class="top">
+    <div class="wrap top-row">
+      <h1><span class="logo" aria-hidden="true">▤</span> Filmregal</h1>
+      <div class="top-actions">
+        <button type="button" id="settings-open" data-t-label="settings"><span aria-hidden="true">⚙</span></button>
+        <button type="button" class="primary" id="add-open" data-t="add">Add</button>
+      </div>
+    </div>
+    <nav class="wrap tabs" data-t-label="sections">
+      <a href="#watched" data-tab="watched" data-t="tab_watched">Watched</a>
+      <a href="#watchlist" data-tab="watchlist" data-t="tab_watchlist">Watchlist</a>
+      <a href="#recommendations" data-tab="recommendations" data-t="tab_recommendations">Suggestions</a>
+      <a href="#catchup" data-tab="catchup" data-t="tab_catchup">Catch up</a>
+    </nav>
+  </header>
+
+  <main id="content" class="wrap">
+    <form class="filters" id="filters" data-t-label="filters">
+      <fieldset class="seg" id="kind-filter">
+        <legend data-t="what">What?</legend>
+      </fieldset>
+      <div class="filter-group">
+        <span class="filter-label" id="who-label" data-t="who">Who?</span>
+        <div id="who-filter"></div>
+      </div>
+      <label class="field grow" id="search-field">
+        <span data-t="search_label">Search watched and watchlist</span>
+        <input type="search" name="q" data-t-placeholder="search_placeholder" autocomplete="off">
+      </label>
+    </form>
+    <p class="muted small who-hint" id="who-hint"></p>
+
+    <section id="view" aria-live="polite"></section>
+  </main>
+
+  <footer class="wrap foot" id="foot"></footer>
+
+  <dialog id="movie-dialog" aria-labelledby="movie-title">
+    <div class="dialog-body" id="movie-body"></div>
+  </dialog>
+
+  <dialog id="settings-dialog" aria-labelledby="settings-title">
+    <div class="dialog-body">
+      <div class="dialog-head">
+        <h2 id="settings-title" data-t="settings">Settings</h2>
+        <button type="button" class="close" id="settings-close" data-t-label="close">×</button>
+      </div>
+      <section id="settings-language" class="lang-row"></section>
+      <section id="settings-people"></section>
+      <section id="settings-streaming"></section>
+      <div class="actions">
+        <button type="button" class="primary" id="settings-done" data-t="done">Done</button>
+      </div>
+    </div>
+  </dialog>
+
+  <dialog id="add-dialog" aria-labelledby="add-title">
+    <form method="dialog" class="dialog-body" id="add-form">
+      <h2 id="add-title" data-t="add_title">Add a movie or series</h2>
+      <div class="add-row">
+        <label class="field grow"><span data-t="title">Title</span><input name="title" required autocomplete="off"></label>
+        <label class="field"><span data-t="year">Year</span><input name="year" class="num year-input" inputmode="numeric" pattern="[0-9]{4}" autocomplete="off" data-t-placeholder="optional"></label>
+      </div>
+      <fieldset class="seg" id="add-kind"><legend data-t="kind">Type</legend>
+        <label><input type="radio" name="kind" value="film" checked><span data-t="film">Movie</span></label>
+        <label><input type="radio" name="kind" value="serie"><span data-t="serie">Series</span></label>
+      </fieldset>
+      <div id="add-results"></div>
+      <div id="add-existing" hidden></div>
+      <div id="add-wants"></div>
+      <p class="error" id="add-error" role="alert"></p>
+      <div class="actions">
+        <button type="button" id="add-cancel" data-t="cancel">Cancel</button>
+        <button type="submit" class="primary" id="add-submit" value="save" data-t="add">Add</button>
+      </div>
+    </form>
+  </dialog>
+</body>
+</html>

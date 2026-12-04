@@ -1,0 +1,12 @@
+# The SQLite database; the cluster's default storage class unless an overlay
+# sets one. Back it up: it is the only copy.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: filmregal-data
+  namespace: filmregal
+spec:
+  accessModes: ["ReadWriteOnce"]
+  resources:
+    requests:
+      storage: 1Gi
