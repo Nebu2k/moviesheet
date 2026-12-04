@@ -73,6 +73,9 @@ patches:
         value: { name: MOVIESHEET_LANGUAGE, value: en-US }
 ```
 
+Every change to the app is released as a new tag as soon as its tests pass,
+so pin the newest one; Renovate can keep the ref current.
+
 The TMDB token goes into a Secret `moviesheet-tmdb`:
 
 ```sh

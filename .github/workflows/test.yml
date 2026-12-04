@@ -1,6 +1,7 @@
 # The tests on every push and pull request: in the python image the
 # Kubernetes base and compose.yaml run, so a Renovate bump is tested before
-# it is merged, and on the oldest Python the README promises.
+# it is merged, and on the oldest Python the README promises. A green push
+# to main that changes the app is released right away.
 name: Tests
 
 on:
@@ -43,3 +44,37 @@ jobs:
         with:
           python-version: '3.10'
       - run: python -m unittest discover -s tests -t .
+
+  # A change to what runs (app, base, compose.yaml) becomes the next patch
+  # release once the tests pass; Renovate takes the tag from there. A commit
+  # pushed together with its own tag (a minor, say) keeps that one.
+  release:
+    name: Release
+    needs: [image, oldest]
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    concurrency: release
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: Tag the next patch release
+        run: |
+          git fetch --tags --force
+          if git tag --points-at HEAD | grep -q '^v'; then
+            echo "Already tagged: $(git tag --points-at HEAD)"
+            exit 0
+          fi
+          last=$(git tag --list 'v*' --sort=-v:refname | head -1)
+          if git diff --quiet "$last" HEAD -- app deploy kustomization.yaml compose.yaml; then
+            echo "Nothing that runs changed since $last"
+            exit 0
+          fi
+          next=$(echo "$last" | awk -F. '{ printf "%s.%s.%d", $1, $2, $3 + 1 }')
+          git -c user.name='github-actions[bot]' \
+              -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
+              tag -a "$next" -m "$next"
+          git push origin "$next"
+          echo "Released $next"
