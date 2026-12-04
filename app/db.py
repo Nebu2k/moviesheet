@@ -321,6 +321,13 @@ def movies(con):
     return [movie(con, i) for i in ids]
 
 
+def viewing_years(con):
+    """Years with dated viewings, newest first."""
+    return [{'year': int(r['y']), 'evenings': r['n']} for r in con.execute(
+        'SELECT substr(watched_on, 1, 4) AS y, count(*) AS n FROM viewing WHERE watched_on IS NOT NULL '
+        'GROUP BY y ORDER BY y DESC')]
+
+
 def setting(con, key, default=None):
     r = con.execute('SELECT value FROM setting WHERE key = ?', (key,)).fetchone()
     return json.loads(r['value']) if r else default

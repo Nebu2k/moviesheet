@@ -353,3 +353,16 @@ button.icon:hover { color: var(--down); border-color: var(--line); }
 }
 .error:empty { display: none; }
 .dialog-body section > p, .log p { margin: 0; }
+
+/* Review */
+.review-teaser { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; width: 100%; margin-bottom: 12px; padding: 12px 16px; border: 1px solid var(--accent); border-radius: 12px; background: var(--surface); text-align: left; }
+.stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(96px, 1fr)); gap: 8px; }
+.stat { display: flex; flex-direction: column; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; }
+.stat strong { font-family: ui-serif, 'New York', Georgia, serif; font-size: 1.5rem; }
+.stat span { font-size: 0.82rem; color: var(--text-2); }
+.review-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.review-list li { display: flex; align-items: center; gap: 10px; }
+.review-name { flex: 1; min-width: 0; }
+.review-name .linkish { padding: 0; text-align: left; }
+.review-fav { display: block; }
+.review-pair { display: inline-flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 4px; }

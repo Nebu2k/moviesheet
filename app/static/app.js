@@ -15,6 +15,8 @@
   const LANG_KEY = 'moviesheet.lang';
   const KINDS = ['all', 'film', 'serie'];
   const PERSON_TONES = 8;
+  // Dated evenings a year needs before the review opens with it.
+  const REVIEW_MIN = 10;
   const state = { tab: 'watched', who: [], kind: 'all', q: '', info: null, welcome: false };
 
   // ---------- language ----------
@@ -277,7 +279,11 @@
       view.replaceChildren(message(status === 'watched' ? t('empty_watched') : t('empty_watchlist')));
       return;
     }
-    view.replaceChildren(h('ul', { class: 'cards' }, items.map((m) => h('li', {}, card(m, status)))));
+    const year = status === 'watched' ? reviewYear() : null;
+    view.replaceChildren(
+      year ? h('button', { type: 'button', class: 'review-teaser', onclick: () => openReview(year) },
+        h('strong', {}, t('review_year', year)), h('span', { class: 'muted small' }, t('review_teaser'))) : '',
+      h('ul', { class: 'cards' }, items.map((m) => h('li', {}, card(m, status)))));
   }
 
   // The search covers both lists, grouped, each card with its status.
@@ -1137,7 +1143,65 @@
   }
 
   function renderFoot() {
-    $('foot').replaceChildren(h('p', {}, state.info.tmdb ? t('foot_tmdb') : t('foot_no_tmdb')));
+    $('foot').replaceChildren(
+      h('p', {}, h('button', { type: 'button', class: 'linkish', onclick: () => openReview(reviewYear()) }, t('review'))),
+      h('p', {}, state.info.tmdb ? t('foot_tmdb') : t('foot_no_tmdb')));
+  }
+
+  // ---------- review ----------
+
+  // In December the year so far, in January the one before, once it has
+  // enough dated evenings; otherwise all time (null).
+  function reviewYear() {
+    const d = new Date();
+    const y = d.getMonth() === 11 ? d.getFullYear() : d.getMonth() === 0 ? d.getFullYear() - 1 : null;
+    const hit = state.info.years.find((x) => x.year === y);
+    return hit && hit.evenings >= REVIEW_MIN ? y : null;
+  }
+
+  async function openReview(year) {
+    const dlg = $('review-dialog');
+    renderReview(await api('GET', `/api/review?${new URLSearchParams(year ? { year } : {})}`));
+    if (!dlg.open) dlg.showModal();
+  }
+
+  function renderReview(r) {
+    const link = (m) => h('button', { type: 'button', class: 'linkish', onclick: () => openMovie(m.id) }, titleText(m));
+    const stat = (n, label) => h('div', { class: 'stat' }, h('strong', {}, num(n)), h('span', {}, label));
+    const part = (heading, ...content) => h('section', {}, h('h3', {}, heading), ...content);
+    const month = (n) => new Intl.DateTimeFormat(fmt.locale, { month: 'long', timeZone: 'UTC' }).format(new Date(Date.UTC(2000, n - 1, 1)));
+    const scope = h('fieldset', { class: 'seg' }, h('legend', { class: 'sr-only' }, t('review_scope')),
+      [null, ...r.years.map((y) => y.year)].map((y) => h('label', {},
+        h('input', { type: 'radio', name: 'review-year', checked: y === r.year, onchange: () => openReview(y) }),
+        h('span', {}, y || t('review_all')))));
+    const content = !r.evenings ? [message(t('review_empty'))] : [
+      h('div', { class: 'stats' },
+        stat(r.evenings, t('review_evenings', r.evenings)), stat(r.films, t('review_films', r.films)),
+        stat(r.series, t('review_series', r.series)), r.seasons ? stat(r.seasons, t('review_seasons', r.seasons)) : null,
+        r.hours ? stat(r.hours, t('review_hours', r.hours)) : null),
+      !r.year && r.undated ? h('p', { class: 'muted small' }, t('review_undated', r.undated)) : null,
+      r.top.length ? part(t('review_top'), h('ol', { class: 'review-list' }, r.top.map((m) => h('li', {},
+        poster(m, 'tiny'), h('span', { class: 'review-name' }, link(m), h('span', { class: 'muted small' }, ` · ${t('review_ratings', m.ratings)}`)),
+        stars(Math.round(m.average)))))) : null,
+      part(t('review_people'), h('ul', { class: 'review-list' }, r.people.map((p) => h('li', {},
+        avatar(p.name), h('span', { class: 'review-name' }, h('strong', {}, p.name), ` · ${t('review_person', p.evenings, p.titles)}`,
+          p.favorite ? h('span', { class: 'muted small review-fav' }, t('review_favorite'), ' ', link(p.favorite)) : null),
+        p.average ? stars(Math.round(p.average)) : null)))),
+      r.together.length ? part(t('review_together'), h('p', { class: 'chips' }, r.together.map((g) =>
+        h('span', { class: 'chip group' }, avatars(g.names), `${groupName(g.names)} · ${t('review_evenings_n', g.evenings)}`)))) : null,
+      r.split.length ? part(t('review_split'), h('ul', { class: 'review-list' }, r.split.map((m) => h('li', {},
+        poster(m, 'tiny'), h('span', { class: 'review-name' }, link(m)),
+        h('span', { class: 'review-pair' }, avatar(m.high.person), stars(m.high.stars), avatar(m.low.person), stars(m.low.stars)))))) : null,
+      r.genres.length ? part(t('review_genres'), h('p', { class: 'chips' }, r.genres.map((g) => h('span', { class: 'chip' }, `${g.genre} · ${g.titles}`))),
+        r.decade ? h('p', { class: 'small' }, t('review_decade', r.decade.decade, r.decade.titles)) : null,
+        r.month ? h('p', { class: 'small' }, t('review_month', month(r.month.month), r.month.evenings)) : null) : null,
+      r.again.length ? part(t('review_again'), h('ul', { class: 'review-list' }, r.again.map((m) => h('li', {},
+        poster(m, 'tiny'), h('span', { class: 'review-name' }, link(m)), h('span', { class: 'small' }, t('times_seen', m.times)))))) : null,
+    ];
+    $('review-body').replaceChildren(
+      h('div', { class: 'dialog-head' }, h('h2', { id: 'review-title' }, r.year ? t('review_year', r.year) : t('review')),
+        h('button', { type: 'button', class: 'close', 'aria-label': t('close'), title: t('close'), onclick: () => $('review-dialog').close() }, '×')),
+      r.years.length ? scope : '', ...content.filter(Boolean));
   }
 
   async function start() {

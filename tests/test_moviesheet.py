@@ -462,6 +462,55 @@ class NoticeTest(unittest.TestCase):
         self.assertEqual(4, len(many[0][1]))
 
 
+def mv(i, title, kind='film', year=2000, runtime=100, genres=(), viewings=(), ratings=()):
+    return {'id': i, 'title': title, 'year': year, 'kind': kind, 'poster_path': None, 'runtime': runtime,
+            'genres': list(genres), 'ratings': [{'person': n, 'stars': s} for n, s in ratings],
+            'viewings': [{'watched_on': d, 'present': list(p), 'season': s} for d, p, s in viewings]}
+
+
+class ReviewTest(unittest.TestCase):
+    MOVIES = [
+        mv(1, 'Dune', year=2021, runtime=155, genres=['Sci-Fi'], ratings=[('Kim', 10), ('Robin', 4)],
+           viewings=[('2026-03-01', ['Kim', 'Robin'], None), ('2026-03-20', ['Kim', 'Robin'], None)]),
+        mv(2, 'Heat', year=1995, runtime=170, genres=['Crime'], ratings=[('Alex', 9)],
+           viewings=[('2025-12-24', ['Alex', 'Kim'], None)]),
+        mv(3, 'Dark', kind='serie', year=2017, runtime=50, genres=['Sci-Fi'], ratings=[('Kim', 8)],
+           viewings=[('2026-05-02', ['Kim'], 1), (None, ['Kim'], 2)]),
+        mv(4, 'Scream', year=1996, runtime=111, genres=['Horror'], viewings=[(None, ['Alex', 'Kim', 'Robin'], None)]),
+    ]
+
+    def test_a_year_counts_only_its_evenings(self):
+        r = logic.review(self.MOVIES, 2026)
+        self.assertEqual((3, 1, 1, 1, 0), (r['evenings'], r['films'], r['series'], r['seasons'], r['undated']))
+        self.assertEqual(5, r['hours'], 'Dune twice, the series not')
+        self.assertEqual(['Dark', 'Dune'], [m['title'] for m in r['top']])
+        self.assertEqual(['Kim', 'Robin'], [p['name'] for p in r['people']], 'Alex watched nothing in 2026')
+        kim = r['people'][0]
+        self.assertEqual((3, 2, 9.0, 'Dune'), (kim['evenings'], kim['titles'], kim['average'], kim['favorite']['title']))
+        self.assertEqual([{'names': ['Kim', 'Robin'], 'evenings': 2}], r['together'])
+        self.assertEqual([('Dune', 'Kim', 'Robin')], [(m['title'], m['high']['person'], m['low']['person']) for m in r['split']])
+        self.assertEqual({'month': 3, 'evenings': 2}, r['month'])
+        self.assertEqual([('Dune', 2)], [(m['title'], m['times']) for m in r['again']])
+
+    def test_all_time_takes_evenings_without_a_date(self):
+        r = logic.review(self.MOVIES)
+        self.assertEqual((6, 2, 3, 1, 2), (r['evenings'], r['undated'], r['films'], r['series'], r['seasons']))
+        self.assertEqual({'decade': 1990, 'titles': 2}, r['decade'])
+        self.assertEqual({'genre': 'Sci-Fi', 'titles': 2}, r['genres'][0])
+        self.assertIsNone(r['month'], 'months only within a year')
+        self.assertEqual(['Kim', 'Robin'], r['together'][0]['names'])
+
+    def test_favorites_need_more_than_one_rating_when_there_are_enough(self):
+        both = [mv(i, f'Both {i}', ratings=[('Kim', 6), ('Robin', 8)], viewings=[(None, ['Kim'], None)]) for i in range(3)]
+        one = mv(9, 'Only Kim', ratings=[('Kim', 10)], viewings=[(None, ['Kim'], None)])
+        self.assertNotIn('Only Kim', [m['title'] for m in logic.review(both + [one])['top']])
+        self.assertEqual('Only Kim', logic.review(both[:2] + [one])['top'][0]['title'], 'too few shared ones: all count')
+
+    def test_an_empty_year(self):
+        r = logic.review(self.MOVIES, 1999)
+        self.assertEqual((0, [], [], None), (r['evenings'], r['people'], r['top'], r['decade']))
+
+
 class ApiTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -500,6 +549,16 @@ class ApiTest(unittest.TestCase):
         _, lst = self.call('GET', '/api/movies?status=watched&who=Kim,Robin')
         self.assertEqual({'Robin': 10, 'Kim': 8}, next(i for i in lst['items'] if i['id'] == m['id'])['ratings'])
         self.assertEqual(200, self.call('DELETE', f'/api/movies/{m["id"]}')[0])
+
+    def test_review_by_year(self):
+        _, m = self.call('POST', '/api/movies', {'title': 'Rückblicktest'})
+        self.call('POST', f'/api/movies/{m["id"]}/viewings', {'present': ['Kim'], 'watched_on': '2024-02-03'})
+        _, r = self.call('GET', '/api/review?year=2024')
+        self.assertEqual((2024, 1, 'Kim'), (r['year'], r['evenings'], r['people'][0]['name']))
+        self.assertIn({'year': 2024, 'evenings': 1}, r['years'])
+        self.assertIn({'year': 2024, 'evenings': 1}, self.call('GET', '/api/state')[1]['years'])
+        self.assertIsNone(self.call('GET', '/api/review?year=x')[1]['year'], 'anything else: all time')
+        self.call('DELETE', f'/api/movies/{m["id"]}')
 
     def test_adding_a_title_twice_adds_only_the_wish(self):
         _, first = self.call('POST', '/api/movies', {'title': 'Zweimal', 'year': 2020, 'wanted_by': ['Robin']})

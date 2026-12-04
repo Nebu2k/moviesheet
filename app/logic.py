@@ -2,6 +2,7 @@
 grouping of streaming offers. No I/O here, so the tests need no database."""
 import re
 import unicodedata
+from collections import Counter
 
 def fold(text):
     """Lowercase without accents, for matching typed names and titles."""
@@ -392,3 +393,74 @@ def offer_groups(payload, prefs):
                              provider_family(p['name']) in prefs['mine'] or (bucket != 'flatrate' and prefs['free_all']))
     group = lambda buckets: _unique([{**p, 'mine': own(p, b)} for b in buckets for p in payload.get(b) or []])
     return {'abo': group(['flatrate']), 'free': group(['free', 'ads']), 'rent': group(['rent']), 'buy': group(['buy'])}
+
+
+def review(movies, year=None):
+    """What the household watched in one year (by viewing date) or ever
+    (year None). Ratings count for the titles watched in that time."""
+    prefix = f'{year}-' if year else None
+    picked = []
+    for m in movies:
+        vs = [v for v in m['viewings'] if prefix is None or (v['watched_on'] or '').startswith(prefix)]
+        if vs:
+            picked.append((m, vs))
+    ref = lambda m: {'id': m['id'], 'title': m['title'], 'year': m['year'], 'kind': m['kind'], 'poster_path': m['poster_path']}
+
+    people = {}
+    together = Counter()
+    times = {m['id']: len(vs) for m, vs in picked}
+    for m, vs in picked:
+        for v in vs:
+            for n in v['present']:
+                p = people.setdefault(n, {'name': n, 'evenings': 0, 'titles': set(), 'stars': []})
+                p['evenings'] += 1
+                p['titles'].add(m['id'])
+            if len(v['present']) > 1:
+                together[tuple(v['present'])] += 1
+        for r in m['ratings']:
+            people.setdefault(r['person'], {'name': r['person'], 'evenings': 0, 'titles': set(), 'stars': []})
+            people[r['person']]['stars'].append((r['stars'], m))
+    persons = []
+    for p in sorted(people.values(), key=lambda p: (-p['evenings'], p['name'])):
+        best = min(p['stars'], key=lambda s: (-s[0], -times[s[1]['id']], s[1]['title']), default=None)
+        persons.append({'name': p['name'], 'evenings': p['evenings'], 'titles': len(p['titles']),
+                        'average': round(sum(s for s, _ in p['stars']) / len(p['stars']), 1) if p['stars'] else None,
+                        'favorite': {**ref(best[1]), 'stars': best[0]} if best else None})
+
+    # One person's ten does not make a household favorite, as long as
+    # there are enough titles more of them rated.
+    rated = [(m, [r['stars'] for r in m['ratings']]) for m, _ in picked if m['ratings']]
+    shared = [x for x in rated if len(x[1]) > 1]
+    top = sorted(shared if len(shared) >= 3 else rated, key=lambda x: (-sum(x[1]) / len(x[1]), -len(x[1]), x[0]['title']))[:5]
+    split = []
+    for m, _ in picked:
+        if len(m['ratings']) > 1:
+            hi = max(m['ratings'], key=lambda r: r['stars'])
+            lo = min(m['ratings'], key=lambda r: r['stars'])
+            if hi['stars'] - lo['stars'] >= 4:
+                split.append({**ref(m), 'high': {'person': hi['person'], 'stars': hi['stars']},
+                              'low': {'person': lo['person'], 'stars': lo['stars']}})
+    split.sort(key=lambda s: (s['low']['stars'] - s['high']['stars'], s['low']['stars']))
+
+    genres = Counter(g for m, _ in picked for g in m['genres'])
+    decades = Counter(m['year'] // 10 * 10 for m, _ in picked if m['year'])
+    months = Counter(int(v['watched_on'][5:7]) for _, vs in picked for v in vs if v['watched_on']) if year else Counter()
+    again = sorted(((m, len(vs)) for m, vs in picked if m['kind'] == 'film' and len(vs) > 1),
+                   key=lambda x: (-x[1], x[0]['title']))[:3]
+    return {
+        'year': year,
+        'evenings': sum(len(vs) for _, vs in picked),
+        'undated': sum(1 for _, vs in picked for v in vs if not v['watched_on']),
+        'films': sum(1 for m, _ in picked if m['kind'] == 'film'),
+        'series': sum(1 for m, _ in picked if m['kind'] == 'serie'),
+        'seasons': sum(1 for m, vs in picked if m['kind'] == 'serie' for v in vs if v['season']),
+        'hours': round(sum((m['runtime'] or 0) * len(vs) for m, vs in picked if m['kind'] == 'film') / 60),
+        'people': persons,
+        'together': [{'names': list(g), 'evenings': n} for g, n in together.most_common(3)],
+        'top': [{**ref(m), 'average': round(sum(s) / len(s), 1), 'ratings': len(s)} for m, s in top],
+        'split': split[:3],
+        'genres': [{'genre': g, 'titles': n} for g, n in genres.most_common(6)],
+        'decade': {'decade': decades.most_common(1)[0][0], 'titles': decades.most_common(1)[0][1]} if decades else None,
+        'month': {'month': months.most_common(1)[0][0], 'evenings': months.most_common(1)[0][1]} if months else None,
+        'again': [{**ref(m), 'times': n} for m, n in again],
+    }

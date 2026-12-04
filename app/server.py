@@ -112,7 +112,12 @@ def ladder(kind):
 def get_state(_q, _b):
     people = [{**p, 'usage': db.person_usage(CON, p['id'])} for p in db.people(CON)]
     return {'people': people, 'tmdb': tmdb.enabled(), 'region': REGION, 'ratings': ladder('film'),
-            'price_search': PRICE_SEARCH.get(REGION), **settings()}
+            'price_search': PRICE_SEARCH.get(REGION), 'years': db.viewing_years(CON), **settings()}
+
+
+def get_review(q, _b):
+    year = q.get('year', '')
+    return {**logic.review(db.movies(CON), int(year) if year.isdigit() else None), 'years': db.viewing_years(CON)}
 
 
 def get_movies(q, _b):
@@ -708,6 +713,7 @@ ROUTES = [
     ('POST', r'/api/catchup/undo', post_catchup_undo),
     ('GET', r'/api/catchup/answers', get_catchup_answers),
     ('GET', r'/api/recommendations', get_recommendations),
+    ('GET', r'/api/review', get_review),
     ('GET', r'/api/tmdb/search', get_tmdb_search),
     ('PUT', r'/api/settings', put_settings),
     ('GET', r'/api/provider-catalog', get_provider_catalog),
