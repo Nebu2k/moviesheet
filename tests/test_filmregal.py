@@ -395,6 +395,16 @@ class FskTest(unittest.TestCase):
         self.assertEqual(('12', ['Kim']), logic.age_limit(people, ['Kim', 'Alex'], ladder))
         self.assertEqual((None, []), logic.age_limit(people, ['Alex'], ladder))
 
+    def test_trailer_in_the_language_first(self):
+        vids = {'results': [{'site': 'YouTube', 'type': 'Teaser', 'key': 'de-teaser', 'iso_639_1': 'de'},
+                            {'site': 'YouTube', 'type': 'Trailer', 'key': 'en-trailer', 'iso_639_1': 'en', 'official': True},
+                            {'site': 'Vimeo', 'type': 'Trailer', 'key': 'vimeo', 'iso_639_1': 'de'},
+                            {'site': 'YouTube', 'type': 'Trailer', 'key': 'de-trailer', 'iso_639_1': 'de'}]}
+        with mock.patch.object(tmdb, '_get', return_value=vids), mock.patch.object(tmdb, 'LANGUAGE', 'de-DE'):
+            self.assertEqual('https://www.youtube.com/watch?v=de-trailer', tmdb.trailer(1))
+        with mock.patch.object(tmdb, '_get', return_value={'results': []}):
+            self.assertIsNone(tmdb.trailer(1))
+
     def test_paired_series_genres_count_as_film_genres(self):
         lists = {'film': {28: 'Action', 12: 'Abenteuer', 18: 'Drama'}, 'serie': {10759: 'Action & Adventure', 18: 'Drama'}}
         with mock.patch.object(tmdb, 'genre_list', lists.get), mock.patch.dict(tmdb.GENRE_NAMES, clear=True):

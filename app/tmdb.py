@@ -105,6 +105,17 @@ def age_rating(tmdb_id, kind='film'):
     return _age_rating({sub: _get(f'/{PATH[kind]}/{int(tmdb_id)}/{sub}')}, kind)
 
 
+def trailer(tmdb_id, kind='film'):
+    """A YouTube trailer in LANGUAGE, else in English, else a teaser; None
+    without one."""
+    lang = LANGUAGE.split('-')[0]
+    vids = _get(f'/{PATH[kind]}/{int(tmdb_id)}/videos', language=LANGUAGE,
+                include_video_language=f'{lang},en').get('results', [])
+    vids = [v for v in vids if v.get('site') == 'YouTube' and v.get('type') in ('Trailer', 'Teaser') and v.get('key')]
+    vids.sort(key=lambda v: (v.get('iso_639_1') != lang, v['type'] != 'Trailer', not v.get('official')))
+    return f'https://www.youtube.com/watch?v={vids[0]["key"]}' if vids else None
+
+
 def ratings(kind):
     """The age ratings of REGION, lowest first ("0" to "18" in Germany);
     films and series can differ (US). Not rated ("NR") is no step."""

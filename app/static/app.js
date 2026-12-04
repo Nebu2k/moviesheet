@@ -354,6 +354,12 @@
     const name = groupName(data.who);
     const parts = [h('p', { class: 'muted' },
       data.average != null ? t('recs_average', name, num(data.average)) : t('recs_no_ratings', name), t('recs_order'))];
+    // Undecided: one of the first five, at random.
+    const top = data.items.slice(0, 5);
+    if (top.length > 1) {
+      parts.push(h('p', {}, h('button', { type: 'button', title: t('surprise_title'),
+        onclick: () => openMovie(top[Math.floor(Math.random() * top.length)].id) }, t('surprise_me'))));
+    }
     const lim = data.age_limit;
     if (lim) {
       const label = ageLabel(lim.rating);
@@ -638,7 +644,7 @@
   function offersBox(m) {
     const box = h('div', { class: 'offers' });
     if (!state.info.tmdb || !m.tmdb_id) return box;
-    api('GET', `/api/movies/${m.id}/providers`).then(({ offers: o, link }) => {
+    api('GET', `/api/movies/${m.id}/providers`).then(({ offers: o, link, trailer }) => {
       if (!o) return;
       const rows = OFFER_GROUPS.filter((k) => o[k].length).map((k) => h('div', { class: 'offer-row' },
         h('span', { class: 'offer-label' }, t(`offer_${k}`)),
@@ -649,6 +655,7 @@
       const more = state.info.price_search ? [state.info.price_search + encodeURIComponent(m.title), t('prices_at')]
         : link ? [link, t('offers_at_tmdb')] : null;
       box.replaceChildren(...(rows.length ? rows : [h('p', { class: 'small muted' }, t('no_service_in', regionName(state.info.region)))]),
+        trailer ? h('p', { class: 'small' }, h('a', { href: trailer, target: '_blank', rel: 'noopener noreferrer' }, t('trailer'))) : null,
         h('p', { class: 'small muted' }, t('offers_by'),
           shop && more ? [' · ', h('a', { href: more[0], target: '_blank', rel: 'noopener noreferrer' }, more[1])] : null));
     }).catch(() => {});

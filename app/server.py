@@ -39,6 +39,7 @@ CON = None
 CATALOG = {'at': None, 'items': []}
 DISCOVER = {}  # (kind, page, max_rating) -> (fetched, hits, total_pages)
 AGES = {}  # (kind, tmdb_id) -> (fetched, age rating), for catching up
+TRAILERS = {}  # (kind, tmdb_id) -> (fetched, YouTube link or None)
 CATCHUP_ACTIONS = ('rate', 'seen', 'want', 'skip', 'no_interest')
 
 
@@ -310,10 +311,24 @@ def get_recommendations(q, _b):
     return out
 
 
+def trailer_for(movie):
+    """The trailer link, kept a month; an earlier one while TMDB is away."""
+    key, now = (movie['kind'], movie['tmdb_id']), datetime.now(timezone.utc)
+    hit = TRAILERS.get(key)
+    if not hit or hit[0] < now - AGE_TTL:
+        try:
+            hit = TRAILERS[key] = (now, tmdb.trailer(movie['tmdb_id'], movie['kind']))
+        except OSError:
+            return hit[1] if hit else None
+    return hit[1]
+
+
 def get_offers(movie_id):
-    payload = providers_for(get_movie(movie_id))
+    """Streaming offers of a title, and its trailer."""
+    movie = get_movie(movie_id)
+    payload = providers_for(movie)
     return {'region': REGION, 'offers': logic.offer_groups(payload, prefs()) if payload else None,
-            'link': (payload or {}).get('link')}
+            'link': (payload or {}).get('link'), 'trailer': trailer_for(movie) if payload else None}
 
 
 def refresh_series():
