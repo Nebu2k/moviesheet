@@ -14,7 +14,9 @@ called Filmregal; part of the Seb-IT Sheet apps, an iOS app is planned.
 - **Suggestions** for whoever is picked, each with its reasons: shared wishes,
   your taste in genres, the TMDB rating, and whether it is on your services.
 - **Catch up**: well-known titles one after another, to log what you have
-  seen in a few taps.
+  seen in a few taps. Or import a profile's Netflix viewing history.
+- **Review** of all time and of each year: favorites, who watched with whom,
+  where opinions differ. In December it opens with the year so far.
 - **Age limits** per person: catching up shows a kid only titles up to their
   age rating, and suggestions for a group keep to its strictest limit unless
   you show all. A help, not parental control: there is no login.

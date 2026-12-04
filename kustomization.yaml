@@ -26,6 +26,7 @@ configMapGenerator:
       - tmdb.py=app/tmdb.py
       - i18n.py=app/i18n.py
       - notify.py=app/notify.py
+      - netflix.py=app/netflix.py
       - static-index.html=app/static/index.html
       - static-app.js=app/static/app.js
       - static-style.css=app/static/style.css

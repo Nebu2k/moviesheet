@@ -519,6 +519,7 @@
         : h('span', { class: 'small muted keys-hint' }, t('keys_hint', keys())),
       limitHint,
       h('button', { type: 'button', class: 'linkish small', onclick: () => { catchup.review = true; render(); } }, t('my_answers')),
+      h('button', { type: 'button', class: 'linkish small', onclick: openNetflix }, t('netflix_import')),
       catchup.last ? h('button', { type: 'button', class: 'linkish small', onclick: undoCatchup, title: t('undo_title') },
         t('undo', catchup.last.text)) : null);
     if (!it) {
@@ -1146,6 +1147,73 @@
     $('foot').replaceChildren(
       h('p', {}, h('button', { type: 'button', class: 'linkish', onclick: () => openReview(reviewYear()) }, t('review'))),
       h('p', {}, state.info.tmdb ? t('foot_tmdb') : t('foot_no_tmdb')));
+  }
+
+  // ---------- Netflix history ----------
+
+  const nf = {};
+
+  function openNetflix() {
+    Object.assign(nf, { person: state.who[0], items: null, busy: '', error: '', done: null });
+    showNetflix();
+    $('import-dialog').showModal();
+  }
+
+  async function netflixCall(busy, run) {
+    Object.assign(nf, { busy, error: '' });
+    showNetflix();
+    try { await run(); } catch (e) { nf.error = e.message; }
+    nf.busy = '';
+    showNetflix();
+  }
+
+  const readNetflix = (file) => file && netflixCall(t('netflix_matching'), async () => {
+    nf.items = (await api('POST', '/api/import/netflix', { person: nf.person, csv: await file.text() })).items;
+  });
+
+  const applyNetflix = (items) => netflixCall(t('netflix_saving'), async () => {
+    nf.done = await api('POST', '/api/import/netflix/apply', { person: nf.person, items });
+    catchup.key = null;
+    render();
+  });
+
+  function netflixRow(it) {
+    const box = h('input', { type: 'checkbox', checked: ['new', 'partly'].includes(it.status), disabled: !it.match });
+    const meta = [it.match ? t(it.match.kind) : null, it.match && it.match.title !== it.name ? `Netflix: ${it.name}` : null,
+      it.seasons.length ? seasonsSeen(it.seasons.map((s) => s.season)) : null, it.last ? t('last_watched', fmtDay(it.last)) : null];
+    const row = h('li', {}, h('label', { class: 'import-row' }, box, poster(it.match || { title: it.name }, 'tiny'),
+      h('span', { class: 'review-name' }, h('strong', {}, it.match ? titleText(it.match) : it.name),
+        h('span', { class: 'muted small import-meta' }, meta.filter(Boolean).join(' · '))),
+      it.status === 'new' ? null : h('span', { class: 'small muted' }, t(`netflix_${it.status}`))));
+    row.chosen = () => (box.checked ? { ...it.match, last: it.last, seasons: it.seasons } : null);
+    return row;
+  }
+
+  function showNetflix() {
+    const close = () => $('import-dialog').close();
+    let content;
+    if (nf.done) {
+      content = [message(t('netflix_done', nf.done.titles, nf.done.viewings, nf.person)),
+        h('div', { class: 'actions' }, h('button', { type: 'button', class: 'primary', onclick: close }, t('done')))];
+    } else if (nf.busy) {
+      content = [message(nf.busy)];
+    } else if (!nf.items) {
+      const file = h('input', { type: 'file', accept: '.csv,text/csv', onchange: () => readNetflix(file.files[0]) });
+      content = [h('p', {}, t('netflix_how')), h('label', { class: 'field' }, h('span', {}, t('netflix_file')), file)];
+    } else {
+      const rows = nf.items.map(netflixRow);
+      const fresh = nf.items.filter((it) => it.status !== 'seen' && it.match).length;
+      content = [h('p', {}, t('netflix_found', nf.items.length, fresh, nf.person)), h('ul', { class: 'review-list' }, rows),
+        h('div', { class: 'actions' }, h('button', { type: 'button', onclick: close }, t('cancel')),
+          h('button', { type: 'button', class: 'primary', onclick: () => {
+            const items = rows.map((r) => r.chosen()).filter(Boolean);
+            if (items.length) applyNetflix(items);
+          } }, t('netflix_apply')))];
+    }
+    $('import-body').replaceChildren(
+      h('div', { class: 'dialog-head' }, h('h2', { id: 'import-title' }, t('netflix_title', nf.person)),
+        h('button', { type: 'button', class: 'close', 'aria-label': t('close'), title: t('close'), onclick: close }, '×')),
+      ...content, nf.error ? message(nf.error, 'error') : '');
   }
 
   // ---------- review ----------

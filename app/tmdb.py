@@ -81,6 +81,16 @@ def search(query, year=None):
     return hits[:12]
 
 
+def find(name, kind):
+    """The best match for a title as another service names it: one with
+    exactly that title among the first few, else the first."""
+    path = '/search/movie' if kind == 'film' else '/search/tv'
+    hits = [_hit(r, kind) for r in _get(path, query=name, language=LANGUAGE, include_adult='false').get('results', [])[:5]]
+    want = name.casefold()
+    return next((h for h in hits if want in ((h['title'] or '').casefold(), (h['original_title'] or '').casefold())),
+                hits[0] if hits else None)
+
+
 # Theatrical release first, then digital, physical, TV, limited, premiere.
 RELEASE_ORDER = [3, 4, 5, 6, 2, 1]
 

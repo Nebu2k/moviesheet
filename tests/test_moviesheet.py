@@ -17,7 +17,7 @@ from unittest import mock
 os.environ['MOVIESHEET_QUIET'] = '1'
 os.environ.pop('TMDB_TOKEN', None)
 
-from app import db, i18n, logic, notify, seed, server, tmdb  # noqa: E402
+from app import db, i18n, logic, netflix, notify, seed, server, tmdb  # noqa: E402
 
 MEMBERS = ['Alex', 'Kim', 'Robin']
 PEOPLE = MEMBERS + ['Jo']
@@ -511,6 +511,39 @@ class ReviewTest(unittest.TestCase):
         self.assertEqual((0, [], [], None), (r['evenings'], r['people'], r['top'], r['decade']))
 
 
+class NetflixTest(unittest.TestCase):
+    GERMAN = (
+        'Title,Date\n'
+        '"Dark: Staffel 2: Endlichkeit","03.12.24"\n'
+        '"Dark: Staffel 1: Lügen","02.11.24"\n'
+        '"Dark: Staffel 1: Geheimnisse","01.11.24"\n'
+        '"Glass Onion: A Knives Out Mystery","05.01.23"\n'
+        '"Haus des Geldes: Teil 3: Wir sind zurück","10.10.22"\n'
+        '"Stranger Things: Stranger Things 4: Kapitel Eins","01.06.22"\n'
+        '"Squid Game: Hölle","02.10.21"\n'
+        '"Squid Game: Rotes Licht, grünes Licht","01.10.21"\n'
+        '"Adolescence: Limitierte Serie: Folge 1","01.01.21"\n'
+        '"Der Schuh des Manitu","24.12.20"\n')
+
+    def test_titles_seasons_and_days(self):
+        got = [(e['kind'], e['name'], e['last'], e['seasons']) for e in netflix.parse(self.GERMAN)]
+        self.assertEqual([
+            ('serie', 'Dark', '2024-12-03', {1: '2024-11-02', 2: '2024-12-03'}),
+            ('film', 'Glass Onion: A Knives Out Mystery', '2023-01-05', {}),
+            ('serie', 'Haus des Geldes', '2022-10-10', {3: '2022-10-10'}),
+            ('serie', 'Stranger Things', '2022-06-01', {4: '2022-06-01'}),
+            ('serie', 'Squid Game', '2021-10-02', {1: '2021-10-02'}),
+            ('serie', 'Adolescence', '2021-01-01', {1: '2021-01-01'}),
+            ('film', 'Der Schuh des Manitu', '2020-12-24', {}),
+        ], got)
+
+    def test_date_orders(self):
+        self.assertEqual('2024-12-03', netflix._day_parser(['12/3/24', '1/15/24'])('12/3/24'), 'US: month first')
+        self.assertEqual('2024-12-25', netflix._day_parser(['25/12/2024', '3/12/2024'])('25/12/2024'), 'a day over 12: day first')
+        self.assertEqual('2024-12-03', netflix._day_parser(['2024-12-03'])('2024-12-03'))
+        self.assertIsNone(netflix._day_parser(['03.12.24'])('kaputt'))
+
+
 class ApiTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -559,6 +592,40 @@ class ApiTest(unittest.TestCase):
         self.assertIn({'year': 2024, 'evenings': 1}, self.call('GET', '/api/state')[1]['years'])
         self.assertIsNone(self.call('GET', '/api/review?year=x')[1]['year'], 'anything else: all time')
         self.call('DELETE', f'/api/movies/{m["id"]}')
+
+    def test_netflix_history(self):
+        history = ('Title,Date\n"Netflixserie: Staffel 2: B","03.12.24"\n"Netflixserie: Staffel 1: A","01.11.24"\n'
+                   '"Netflixfilm","05.01.23"\n"Gibt es nicht","04.01.23"\n')
+        known = {('serie', 'Netflixserie'): 9101, ('film', 'Netflixfilm'): 9102}
+
+        def find(name, kind):
+            i = known.get((kind, name))
+            return {'kind': kind, 'tmdb_id': i, 'title': name, 'original_title': name, 'year': 2020, 'poster_path': None} if i else None
+
+        def details(tmdb_id, kind):
+            name = next(n for (k, n), i in known.items() if i == tmdb_id)
+            return {'kind': kind, 'tmdb_id': tmdb_id, 'title': name, 'year': 2020, 'genres': [], 'seasons': 3 if kind == 'serie' else None}
+
+        with mock.patch.object(tmdb, 'enabled', return_value=True), mock.patch.object(tmdb, 'find', side_effect=find), \
+                mock.patch.object(tmdb, 'details', side_effect=details):
+            status, preview = self.call('POST', '/api/import/netflix', {'person': 'Kim', 'csv': history})
+            self.assertEqual(200, status)
+            by = {i['name']: i for i in preview['items']}
+            self.assertEqual(('new', [1, 2]), (by['Netflixserie']['status'], [s['season'] for s in by['Netflixserie']['seasons']]))
+            self.assertEqual(('missing', None), (by['Gibt es nicht']['status'], by['Gibt es nicht']['match']))
+            chosen = [{**i['match'], 'last': i['last'], 'seasons': i['seasons']} for i in preview['items'] if i['match']]
+            self.assertEqual((200, {'titles': 2, 'viewings': 3}),
+                             self.call('POST', '/api/import/netflix/apply', {'person': 'Kim', 'items': chosen}))
+            self.assertEqual({'titles': 0, 'viewings': 0},
+                             self.call('POST', '/api/import/netflix/apply', {'person': 'Kim', 'items': chosen})[1], 'already there')
+            _, preview = self.call('POST', '/api/import/netflix', {'person': 'Kim', 'csv': history})
+            self.assertEqual({'seen'}, {i['status'] for i in preview['items'] if i['match']})
+        _, lst = self.call('GET', '/api/movies?status=watched&who=Kim')
+        film = next(m for m in lst['items'] if m['title'] == 'Netflixfilm')
+        self.assertEqual('2023-01-05', film['last_watched'])
+        for m in lst['items']:
+            if m['title'] in ('Netflixfilm', 'Netflixserie'):
+                self.call('DELETE', f'/api/movies/{m["id"]}')
 
     def test_adding_a_title_twice_adds_only_the_wish(self):
         _, first = self.call('POST', '/api/movies', {'title': 'Zweimal', 'year': 2020, 'wanted_by': ['Robin']})

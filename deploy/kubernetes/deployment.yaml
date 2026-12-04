@@ -93,6 +93,7 @@ spec:
               - { key: tmdb.py, path: tmdb.py }
               - { key: i18n.py, path: i18n.py }
               - { key: notify.py, path: notify.py }
+              - { key: netflix.py, path: netflix.py }
               - { key: static-index.html, path: static/index.html }
               - { key: static-app.js, path: static/app.js }
               - { key: static-style.css, path: static/style.css }

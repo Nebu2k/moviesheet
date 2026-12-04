@@ -5,6 +5,7 @@
 
 Standard library only. Optional: TMDB_TOKEN (posters, search, streaming).
 """
+import contextlib
 import json
 import mimetypes
 import os
@@ -18,7 +19,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
-from . import db, i18n, logic, notify, tmdb
+from . import db, i18n, logic, netflix, notify, tmdb
 
 STATIC = Path(__file__).parent / 'static'
 REGION = tmdb.REGION
@@ -33,6 +34,7 @@ SERIES_TTL = timedelta(days=1)
 AGE_TTL = timedelta(days=30)
 KINDS = ('film', 'serie')
 MAX_BODY = 64 * 1024
+IMPORT_BODY = 8 * 1024 * 1024
 
 LOCK = threading.Lock()
 CON = None
@@ -692,6 +694,91 @@ def put_person(person_id, b):
     return person_call(db.update_person, person_id, b.get('name'), b.get('hidden'), limit)
 
 
+def seen_by(m, person):
+    """Whether the person saw the title at all, and which seasons."""
+    vs = [v for v in m['viewings'] if person in v['present']]
+    return bool(vs), {v['season'] for v in vs if v['season']}
+
+
+def post_netflix(_q, b):
+    """A Netflix history of one person: each title with its TMDB match and
+    whether it is new for them. Stores nothing."""
+    with LOCK:
+        p = catchup_person(b.get('person'))
+        need(tmdb.enabled(), 'TMDB is not set up (TMDB_TOKEN)', HTTPStatus.SERVICE_UNAVAILABLE)
+        need(isinstance(b.get('csv'), str), 'csv: the file as text')
+        movies = db.movies(CON)
+    entries = netflix.parse(b['csv'])
+    need(entries, 'No titles in this file')
+
+    def match(e):
+        return tmdb.find(e['name'], e['kind']) or (tmdb.find(e['name'], 'serie') if e['kind'] == 'film' else None)
+    with ThreadPoolExecutor(6) as pool:
+        hits = list(pool.map(match, entries))
+    items = []
+    for e, hit in zip(entries, hits):
+        seasons = sorted(e['seasons'])
+        status = 'missing'
+        if hit:
+            m = catchup_match(movies, hit)
+            seen, done = seen_by(m, p['name']) if m else (False, set())
+            if hit['kind'] == 'film':
+                status = 'seen' if seen else 'new'
+            else:
+                status = 'seen' if set(seasons or [1]) <= done else 'partly' if done else 'new'
+        items.append({'name': e['name'], 'last': e['last'], 'count': e['count'], 'status': status,
+                      'seasons': [{'season': n, 'day': e['seasons'][n]} for n in seasons],
+                      'match': {k: hit[k] for k in ('kind', 'tmdb_id', 'title', 'year', 'poster_path')} if hit else None})
+    return {'items': items}
+
+
+def post_netflix_apply(_q, b):
+    """Enters the chosen titles as seen by the person, on the days Netflix
+    names. Films and seasons they already have stay as they are."""
+    items = b.get('items')
+    need(isinstance(items, list) and items, 'items: the titles to enter')
+    for it in items:
+        need(isinstance(it, dict) and it.get('kind') in KINDS and isinstance(it.get('tmdb_id'), int)
+             and not isinstance(it['tmdb_id'], bool), 'kind and tmdb_id for each title')
+        need(it.get('last') is None or valid_day(it['last']), 'Date as YYYY-MM-DD')
+        for s in it.get('seasons') or []:
+            need(isinstance(s, dict) and isinstance(s.get('season'), int) and not isinstance(s['season'], bool)
+                 and s['season'] >= 1 and (s.get('day') is None or valid_day(s['day'])), 'seasons: season and day')
+    with LOCK:
+        p = catchup_person(b.get('person'))
+        movies = db.movies(CON)
+        missing = [it for it in items if catchup_match(movies, it) is None]
+    need(not missing or tmdb.enabled(), 'TMDB is not set up (TMDB_TOKEN)', HTTPStatus.SERVICE_UNAVAILABLE)
+    with ThreadPoolExecutor(6) as pool:
+        details = dict(zip(((it['kind'], it['tmdb_id']) for it in missing),
+                           pool.map(lambda it: tmdb.details(it['tmdb_id'], it['kind']), missing)))
+    titles = viewings = 0
+    with LOCK:
+        movies = db.movies(CON)
+        for it in items:
+            kind = it['kind']
+            m = catchup_match(movies, it)
+            if m is None:
+                d = details[(kind, it['tmdb_id'])]
+                m = catchup_match(movies, d) or get_movie(db.add_movie(CON, d['title'] or '?', None, d, kind))
+                movies.append(m)
+            seen, done = seen_by(m, p['name'])
+            added = []
+            if kind == 'film' and not seen:
+                added.append(db.add_viewing(CON, m['id'], [p['name']], it.get('last')))
+            for s in (it.get('seasons') or [{'season': 1, 'day': it.get('last')}]) if kind == 'serie' else []:
+                if s['season'] not in done and s['season'] <= (m['seasons'] or 99):
+                    added.append(db.add_viewing(CON, m['id'], [p['name']], s.get('day'), season=s['season']))
+                    done.add(s['season'])
+            titles += bool(added)
+            viewings += len(added)
+    return {'titles': titles, 'viewings': viewings}
+
+
+# Imports carry a whole file and talk to TMDB for a while: they lock the
+# database only around their own reads and writes.
+IMPORTS = {post_netflix, post_netflix_apply}
+
 ROUTES = [
     ('GET', r'/api/state', get_state),
     ('GET', r'/api/movies', get_movies),
@@ -714,6 +801,8 @@ ROUTES = [
     ('GET', r'/api/catchup/answers', get_catchup_answers),
     ('GET', r'/api/recommendations', get_recommendations),
     ('GET', r'/api/review', get_review),
+    ('POST', r'/api/import/netflix', post_netflix),
+    ('POST', r'/api/import/netflix/apply', post_netflix_apply),
     ('GET', r'/api/tmdb/search', get_tmdb_search),
     ('PUT', r'/api/settings', put_settings),
     ('GET', r'/api/provider-catalog', get_provider_catalog),
@@ -755,7 +844,7 @@ class Handler(BaseHTTPRequestHandler):
             body = {}
             if method in ('POST', 'PUT'):
                 length = int(self.headers.get('Content-Length') or 0)
-                if length > MAX_BODY:
+                if length > (IMPORT_BODY if fn in IMPORTS else MAX_BODY):
                     return self._error(HTTPStatus.REQUEST_ENTITY_TOO_LARGE, 'Request too large')
                 try:
                     body = json.loads(self.rfile.read(length) or b'{}')
@@ -764,7 +853,7 @@ class Handler(BaseHTTPRequestHandler):
                 if not isinstance(body, dict):
                     return self._error(HTTPStatus.BAD_REQUEST, 'JSON object expected')
             try:
-                with LOCK:
+                with contextlib.nullcontext() if fn in IMPORTS else LOCK:
                     out = fn(m, q, body) if m.groups() else fn(q, body)
                 created = method == 'POST' and url.path == '/api/movies' and not out.get('existing')
                 return self._send(HTTPStatus.CREATED if created else HTTPStatus.OK, out)

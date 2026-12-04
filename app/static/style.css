@@ -366,3 +366,6 @@ button.icon:hover { color: var(--down); border-color: var(--line); }
 .review-name .linkish { padding: 0; text-align: left; }
 .review-fav { display: block; }
 .review-pair { display: inline-flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 4px; }
+.import-row { display: flex; align-items: center; gap: 10px; width: 100%; cursor: pointer; }
+.import-row input { width: 20px; height: 20px; flex: none; margin: 0; }
+.import-meta { display: block; }
