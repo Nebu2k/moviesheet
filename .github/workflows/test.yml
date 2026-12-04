@@ -1,0 +1,45 @@
+# The tests on every push and pull request: in the python image the
+# Kubernetes base and compose.yaml run, so a Renovate bump is tested before
+# it is merged, and on the oldest Python the README promises.
+name: Tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  image:
+    name: In the deployed image
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Same image in the base and in compose.yaml
+        id: image
+        run: |
+          base=$(grep -oP 'image: \Kpython:[\w.-]+' deploy/kubernetes/deployment.yaml)
+          compose=$(grep -oP 'image: \Kpython:[\w.-]+' compose.yaml)
+          if [ "$base" != "$compose" ]; then
+            echo "::error::$base in the base, $compose in compose.yaml"
+            exit 1
+          fi
+          echo "ref=$base" >> "$GITHUB_OUTPUT"
+      - name: Tests
+        env:
+          IMAGE: ${{ steps.image.outputs.ref }}
+        run: docker run --rm -v "$PWD:/src:ro" -w /src -e PYTHONDONTWRITEBYTECODE=1 "$IMAGE" python -m unittest discover -s tests -t .
+      - name: Kustomize base builds
+        run: kubectl kustomize . > /dev/null
+
+  oldest:
+    name: On Python 3.10
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.10'
+      - run: python -m unittest discover -s tests -t .

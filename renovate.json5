@@ -1,0 +1,17 @@
+{
+  $schema: 'https://docs.renovatebot.com/renovate-schema.json',
+  extends: ['config:recommended'],
+  // The python image of the Kubernetes base; compose.yaml is found by
+  // default. CI runs the tests in it, so a bump is tested before merging.
+  kubernetes: {
+    managerFilePatterns: ['deploy/kubernetes/*.yaml'],
+  },
+  packageRules: [
+    {
+      // Base and compose.yaml must name the same image (CI checks it).
+      matchDatasources: ['docker'],
+      matchPackageNames: ['python'],
+      groupName: 'python image',
+    },
+  ],
+}
