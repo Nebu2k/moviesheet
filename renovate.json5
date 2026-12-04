@@ -13,5 +13,11 @@
       matchPackageNames: ['python'],
       groupName: 'python image',
     },
+    {
+      // The oldest Python the README promises; raising it is a decision.
+      matchManagers: ['github-actions'],
+      matchDepNames: ['python'],
+      enabled: false,
+    },
   ],
 }
