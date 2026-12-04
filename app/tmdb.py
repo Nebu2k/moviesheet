@@ -17,9 +17,6 @@ IMAGE_BASE = 'https://image.tmdb.org/t/p/'
 # ratings are those of REGION. Both are fixed per installation.
 LANGUAGE = os.environ.get('FILMREGAL_LANGUAGE', 'de-DE')
 REGION = os.environ.get('FILMREGAL_REGION', 'DE').upper()
-# The highest age rating the catch-up filter for kids lets through, per
-# region; TMDB orders the ratings of each country.
-KIDS = {'DE': '12', 'AT': '12', 'CH': '12', 'US': 'PG-13', 'GB': '12A'}
 
 
 def token():
@@ -102,6 +99,20 @@ def _age_rating(r, kind, region=None):
     return ratings[0] if ratings else ''
 
 
+def age_rating(tmdb_id, kind='film'):
+    """Only the age rating of a title, as in details()."""
+    sub = 'release_dates' if kind == 'film' else 'content_ratings'
+    return _age_rating({sub: _get(f'/{PATH[kind]}/{int(tmdb_id)}/{sub}')}, kind)
+
+
+def ratings(kind):
+    """The age ratings of REGION, lowest first ("0" to "18" in Germany);
+    films and series can differ (US). Not rated ("NR") is no step."""
+    certs = _get(f'/certification/{PATH[kind]}/list').get('certifications', {}).get(REGION, [])
+    return [c['certification'] for c in sorted(certs, key=lambda c: c['order'])
+            if c.get('certification') and c['certification'] != 'NR']
+
+
 def details(tmdb_id, kind='film'):
     r = _get(f'/{PATH[kind]}/{int(tmdb_id)}', language=LANGUAGE,
              append_to_response='release_dates' if kind == 'film' else 'content_ratings')
@@ -150,8 +161,8 @@ def genre_list(kind):
 
 def discover(kind, page=1, max_rating=None):
     """The best-known titles first (most votes on TMDB), 20 a page.
-    max_rating filters films by their age rating in REGION; TMDB cannot do
-    that for series. Returns (hits, total_pages)."""
+    max_rating leaves out what is rated higher in REGION, or not rated
+    there. Returns (hits, total_pages)."""
     params = {'language': LANGUAGE, 'sort_by': 'vote_count.desc', 'include_adult': 'false', 'page': page}
     if max_rating is not None:
         params.update({'certification_country': REGION, 'certification.lte': max_rating})

@@ -12,7 +12,6 @@
 
   const WHO_KEY = 'filmregal.who';
   const KIND_KEY = 'filmregal.kind';
-  const KIDS_KEY = 'filmregal.catchup-fsk';
   const LANG_KEY = 'filmregal.lang';
   const KINDS = ['all', 'film', 'serie'];
   const PERSON_TONES = 8;
@@ -114,6 +113,8 @@
   // "Together" when everyone was there, otherwise the names.
   const groupName = (list) => (list.length > 1 && names().every((n) => list.includes(n)) ? t('together') : list.join(' + '));
   const joinNames = (list) => fmt.list.format(list);
+  // The highest age rating set for a person in the settings, '' for all.
+  const limitOf = (name) => people().find((p) => p.name === name)?.max_rating || '';
   const seenBy = (m) => {
     const out = [];
     for (const v of m.viewings) for (const n of v.present) if (!out.includes(n)) out.push(n);
@@ -340,13 +341,27 @@
     return t(`reason_${r.type}`);
   }
 
+  // The group that sees all ages in suggestions despite an age limit, until
+  // the page reloads.
+  let allAgesFor = null;
+
   async function renderRecommendations(seq) {
     const view = $('view');
-    const data = await api('GET', `/api/recommendations?${new URLSearchParams({ who: state.who.join(','), kind: state.kind })}`);
+    const group = state.who.join(',');
+    const params = { who: group, kind: state.kind, ...(allAgesFor === group ? { all_ages: '1' } : {}) };
+    const data = await api('GET', `/api/recommendations?${new URLSearchParams(params)}`);
     if (outdated(seq)) return;
     const name = groupName(data.who);
     const parts = [h('p', { class: 'muted' },
       data.average != null ? t('recs_average', name, num(data.average)) : t('recs_no_ratings', name), t('recs_order'))];
+    const lim = data.age_limit;
+    if (lim) {
+      const label = ageLabel(lim.rating);
+      parts.push(h('p', { class: 'small muted' },
+        lim.lifted ? t('recs_all_ages', label, joinNames(lim.names)) : t('recs_age_limit', label, joinNames(lim.names), data.age_hidden), ' ',
+        h('button', { type: 'button', class: 'linkish small', onclick: () => { allAgesFor = lim.lifted ? null : group; render(); } },
+          lim.lifted ? t('only_up_to', label) : t('show_all_ages'))));
+    }
     const likes = Object.entries(data.affinity).filter(([, v]) => Math.abs(v) >= 0.1);
     if (likes.length) {
       parts.push(h('p', { class: 'chips' }, likes.slice(0, 6).map(([g, v]) =>
@@ -371,6 +386,7 @@
   const fskRegion = () => state.info.region === 'DE';
   const ageLabel = (r) => (fskRegion() ? `FSK ${r}` : r);
   function ageBadge(r) {
+    if (r == null) return null;  // not looked up (yet)
     const known = fskRegion() ? ['0', '6', '12', '16', '18'].includes(r) : Boolean(r);
     if (!known && !fskRegion()) return null;
     return h('span', { class: `fsk fsk-${fskRegion() && known ? r : 'x'}`, title: known ? `${t('age_rating')}: ${ageLabel(r)}` : t('age_unknown') },
@@ -401,11 +417,8 @@
 
   // Well-known titles one after another for one person: stars mean seen
   // and rated, then the next. The queue refills from the server.
-  const catchup = { key: '', queue: [], next: 1, loading: null, done: 0, last: null, answered: new Set(),
-    kids: Boolean(store.get(KIDS_KEY)) };
+  const catchup = { key: '', queue: [], next: 1, loading: null, done: 0, last: null, answered: new Set(), leftOut: [] };
   const itemKey = (it) => `${it.kind}:${it.tmdb_id}`;
-  // Only where the region has an age rating for it.
-  const kidsOnly = () => catchup.kids && Boolean(state.info.kids_rating);
 
   function renderCatchup() {
     const view = $('view');
@@ -415,7 +428,7 @@
       return;
     }
     if (catchup.review) { showAnswers(); return; }
-    const key = [state.who[0], state.kind, kidsOnly()].join('|');
+    const key = [state.who[0], state.kind, limitOf(state.who[0])].join('|');
     if (key !== catchup.key) Object.assign(catchup, { key, queue: [], next: 1, last: null, done: 0, answered: new Set() });
     showCatchup();
     if (catchup.queue.length < 4) fillCatchup();
@@ -426,9 +439,10 @@
     const key = catchup.key;
     catchup.loading = (async () => {
       for (let tries = 0; catchup.next && catchup.queue.length < 6 && tries < (catchup.queue.length ? 4 : 30); tries++) {
-        const params = new URLSearchParams({ person: state.who[0], kind: state.kind, page: catchup.next, kids: kidsOnly() ? '1' : '' });
+        const params = new URLSearchParams({ person: state.who[0], kind: state.kind, page: catchup.next });
         const res = await api('GET', `/api/catchup?${params}`);
         if (catchup.key !== key) return;
+        catchup.leftOut = res.left_out || [];
         const queued = new Set(catchup.queue.map(itemKey));
         catchup.queue.push(...res.items.filter((it) => !queued.has(itemKey(it)) && !catchup.answered.has(itemKey(it))));
         catchup.next = res.next;
@@ -480,16 +494,13 @@
     if (state.tab !== 'catchup' || state.who.length !== 1) return;
     const view = $('view');
     const it = catchup.queue[0];
-    const kidsBox = state.info.kids_rating ? h('label', { class: 'check small' },
-      h('input', { type: 'checkbox', checked: catchup.kids, onchange: (e) => {
-        catchup.kids = e.target.checked;
-        store.set(KIDS_KEY, catchup.kids ? '1' : null);
-        render();
-      } }), t('kids_only', ageLabel(state.info.kids_rating))) : null;
+    const limit = limitOf(state.who[0]);
+    const limitHint = limit ? h('button', { type: 'button', class: 'linkish small', title: t('age_limit_change'),
+      onclick: () => $('settings-open').click() }, t('only_up_to', ageLabel(limit))) : null;
     const bar = h('div', { class: 'catchup-bar' },
       catchup.done ? h('span', { class: 'small muted' }, t('answers_this_round', catchup.done))
         : h('span', { class: 'small muted keys-hint' }, t('keys_hint', keys())),
-      kidsBox,
+      limitHint,
       h('button', { type: 'button', class: 'linkish small', onclick: () => { catchup.review = true; render(); } }, t('my_answers')),
       catchup.last ? h('button', { type: 'button', class: 'linkish small', onclick: undoCatchup, title: t('undo_title') },
         t('undo', catchup.last.text)) : null);
@@ -498,7 +509,7 @@
       view.replaceChildren(bar, catchup.loading ? message(t('loading_titles'))
         : catchup.error ? h('div', {}, message(catchup.error, 'error'), h('button', { type: 'button', onclick: more }, t('try_again')))
           : catchup.next ? h('div', {}, message(t('nothing_new')), h('button', { type: 'button', onclick: more }, t('keep_looking')))
-            : message(kidsOnly() && state.kind === 'serie' ? t('series_no_age') : t('all_answered')));
+            : message(state.kind === 'serie' && catchup.leftOut.includes('serie') ? t('series_no_age') : t('all_answered')));
       return;
     }
     const others = it.others ? [
@@ -511,7 +522,7 @@
         : h('div', { class: 'catchup-poster placeholder', 'aria-hidden': 'true' }, initials(it.title)),
       h('div', { class: 'catchup-head' },
         h('h2', {}, it.title, it.year ? h('span', { class: 'year' }, ` (${it.year})`) : null,
-          h('span', { class: 'badge' }, t(it.kind))),
+          h('span', { class: 'badge' }, t(it.kind)), ageBadge(it.fsk)),
         it.genres.length ? h('p', { class: 'muted small' }, it.genres.slice(0, 3).join(' · ')) : null,
         others.length ? h('p', { class: 'chips' }, h('span', { class: 'small muted' }, t('on_shelf')), others) : null),
       h('p', { class: 'small overview' }, it.overview || ''),
@@ -879,10 +890,15 @@
         if (added) document.querySelector('dialog[open] .person-add input, #view .person-add input')?.focus();
       } catch (e) { err.textContent = e.message; }
     };
+    const ladder = state.info.ratings || [];
     const rows = people().map((p) => h('li', { class: `person-row ${p.hidden ? 'is-hidden' : ''}` },
       avatar(p.name),
       h('input', { value: p.name, maxlength: 30, autocomplete: 'off', 'aria-label': t('name_of', p.name),
         onchange: (e) => apply(api('PUT', `/api/people/${p.id}`, { name: e.target.value })) }),
+      ladder.length > 1 ? h('select', { 'aria-label': t('age_limit_of', p.name), title: t('age_limit_of', p.name),
+        onchange: (e) => apply(api('PUT', `/api/people/${p.id}`, { max_rating: e.target.value || null })) },
+      h('option', { value: '', selected: !p.max_rating }, t('age_all')),
+      ladder.slice(0, -1).map((r) => h('option', { value: r, selected: p.max_rating === r }, t('age_up_to', ageLabel(r))))) : null,
       p.hidden ? h('span', { class: 'badge' }, t('hidden')) : null,
       h('button', { type: 'button', onclick: () => apply(api('PUT', `/api/people/${p.id}`, { hidden: !p.hidden })) }, p.hidden ? t('show') : t('hide')),
       h('button', { type: 'button', class: 'danger', onclick: () => { if (confirm(deleteText(p))) apply(api('DELETE', `/api/people/${p.id}`)); } }, t('delete'))));

@@ -21,6 +21,7 @@ TEXTS = {
         'Name missing': 'Name fehlt',
         'Name: at most 30 characters, no comma': 'Name: höchstens 30 Zeichen, ohne Komma',
         '{name} already exists': '{name} gibt es schon',
+        'Unknown age rating: {rating}': 'Unbekannte Altersfreigabe: {rating}',
         'Person not found': 'Person nicht gefunden',
         'At least one person stays visible': 'Mindestens eine Person bleibt sichtbar',
         'No interest needs a title from TMDB': 'Kein Interesse geht nur bei Titeln aus TMDB',

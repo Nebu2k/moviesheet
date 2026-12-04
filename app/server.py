@@ -11,6 +11,7 @@ import os
 import re
 import threading
 import urllib.error
+from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, timedelta, timezone
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -27,6 +28,7 @@ PRICE_SEARCH = {'DE': 'https://www.justwatch.com/de/Suche?q=', 'AT': 'https://ww
                 'GB': 'https://www.justwatch.com/uk/search?q='}
 PROVIDER_TTL = timedelta(days=7)
 SERIES_TTL = timedelta(days=1)
+AGE_TTL = timedelta(days=30)
 KINDS = ('film', 'serie')
 MAX_BODY = 64 * 1024
 
@@ -34,6 +36,7 @@ LOCK = threading.Lock()
 CON = None
 CATALOG = {'at': None, 'items': []}
 DISCOVER = {}  # (kind, page, max_rating) -> (fetched, hits, total_pages)
+AGES = {}  # (kind, tmdb_id) -> (fetched, age rating), for catching up
 CATCHUP_ACTIONS = ('rate', 'seen', 'want', 'skip', 'no_interest')
 
 
@@ -89,9 +92,23 @@ def settings():
     return {k: db.setting(CON, k, v) for k, v in SETTINGS.items()}
 
 
+def ladder(kind):
+    """The age ratings of REGION for kind, lowest first; kept in the
+    settings, so a restart or a TMDB outage does not lose them."""
+    key = f'ratings:{REGION}:{kind}'
+    have = db.setting(CON, key)
+    if have is None and tmdb.enabled():
+        try:
+            have = tmdb.ratings(kind)
+        except OSError:
+            return []
+        db.set_setting(CON, key, have)
+    return have or []
+
+
 def get_state(_q, _b):
     people = [{**p, 'usage': db.person_usage(CON, p['id'])} for p in db.people(CON)]
-    return {'people': people, 'tmdb': tmdb.enabled(), 'region': REGION, 'kids_rating': tmdb.KIDS.get(REGION),
+    return {'people': people, 'tmdb': tmdb.enabled(), 'region': REGION, 'ratings': ladder('film'),
             'price_search': PRICE_SEARCH.get(REGION), **settings()}
 
 
@@ -268,7 +285,15 @@ def get_recommendations(q, _b):
                     except OSError:
                         continue  # warm_providers tries again within the hour
                 available[m['id']] = logic.match_offers(cached, p)
-    return logic.recommend(movies, who, available)
+    rating, names = logic.age_limit(db.people(CON), who, ladder('film'))
+    lifted = q.get('all_ages') == '1'
+    allowed = None
+    if rating and not lifted:
+        ladders = {k: ladder(k) for k in KINDS}
+        allowed = lambda m: logic.within(m['fsk'], rating, ladders[m['kind']])
+    out = logic.recommend(movies, who, available, allowed=allowed)
+    out['age_limit'] = {'rating': rating, 'names': names, 'lifted': lifted} if rating else None
+    return out
 
 
 def get_offers(movie_id):
@@ -396,6 +421,25 @@ def discover_page(kind, page, max_rating):
     return hit[1], hit[2]
 
 
+def age_ratings(keys):
+    """Age ratings of TMDB titles, fetched side by side and kept a month;
+    one TMDB did not answer for is missing."""
+    now = datetime.now(timezone.utc)
+    due = [k for k in dict.fromkeys(keys) if k not in AGES or AGES[k][0] < now - AGE_TTL]
+
+    def fetch(k):
+        try:
+            return tmdb.age_rating(k[1], k[0])
+        except OSError:
+            return None
+    if due:
+        with ThreadPoolExecutor(max_workers=8) as pool:
+            for k, rating in zip(due, pool.map(fetch, due)):
+                if rating is not None:
+                    AGES[k] = (now, rating)
+    return {k: AGES[k][1] for k in keys if k in AGES}
+
+
 def catchup_person(name):
     p = db.person_by_name(CON, name or '') if isinstance(name, str) else None
     need(p, 'Unknown person: {name}', name=name)
@@ -421,15 +465,15 @@ def get_catchup(q, _b):
     need(tmdb.enabled(), 'TMDB is not set up (TMDB_TOKEN)', HTTPStatus.SERVICE_UNAVAILABLE)
     p = catchup_person(q.get('person'))
     kind = kind_param(q)
-    # kids=1: films up to the region's age rating for kids only.
-    max_rating = tmdb.KIDS.get(REGION) if q.get('kids') == '1' else None
-    need(q.get('kids') in (None, '', '0') or max_rating, 'kids: no age rating known for region {region}', region=REGION)
+    # Only what the person's age limit allows, where the region rates the kind.
+    max_rating = p['max_rating'] if p['max_rating'] in ladder('film') else None
     page = int(q['page']) if (q.get('page') or '').isdigit() else 1
     need(page >= 1, 'page from 1')
-    # TMDB filters only films by age rating.
-    kinds = [k for k in KINDS if kind in ('all', k) and (max_rating is None or k == 'film')]
+    wanted = [k for k in KINDS if kind in ('all', k)]
+    kinds = [k for k in wanted if max_rating is None or max_rating in ladder(k)]
+    limit = {'age_limit': max_rating, 'left_out': [k for k in wanted if k not in kinds]}
     if not kinds:
-        return {'items': [], 'next': None}
+        return {'items': [], 'next': None, **limit}
     movies = db.movies(CON)
     skipped = db.skipped(CON, p['id'])
     out, totals = [], {}
@@ -448,13 +492,19 @@ def get_catchup(q, _b):
                 continue
             if m and (p['name'] in logic.seen_by(m) or p['name'] in m['wanted_by']):
                 continue
-            out.append({**it, 'movie_id': m['id'] if m else None,
+            out.append({**it, 'movie_id': m['id'] if m else None, 'fsk': m['fsk'] if m else None,
                         'others': {'ratings': {r['person']: r['stars'] for r in m['ratings']},
                                    'wanted_by': m['wanted_by'], 'seen_by': logic.seen_by(m)} if m else None})
         if len(out) >= 10:
             break
+    ages = age_ratings([(it['kind'], it['tmdb_id']) for it in out if it['fsk'] is None])
+    for it in out:
+        if it['fsk'] is None:
+            it['fsk'] = ages.get((it['kind'], it['tmdb_id']))
+    if max_rating:  # TMDB's filter can go by another release than the one shown
+        out = [it for it in out if not it['fsk'] or logic.within(it['fsk'], max_rating, ladder(it['kind']))]
     more = any(page <= totals.get(k, 500) for k in kinds)
-    return {'items': out, 'next': page if more else None}
+    return {'items': out, 'next': page if more else None, **limit}
 
 
 def catchup_info(b):
@@ -578,7 +628,10 @@ def person_call(fn, *args):
 
 def put_person(person_id, b):
     need(b.get('hidden') is None or isinstance(b['hidden'], bool), 'hidden: true or false')
-    return person_call(db.update_person, person_id, b.get('name'), b.get('hidden'))
+    limit = b.get('max_rating', db.KEEP)
+    need(limit is db.KEEP or limit is None or (isinstance(limit, str) and limit in ladder('film')),
+         'Unknown age rating: {rating}', rating=limit)
+    return person_call(db.update_person, person_id, b.get('name'), b.get('hidden'), limit)
 
 
 ROUTES = [

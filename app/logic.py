@@ -107,7 +107,23 @@ def genre_affinity(movies, who):
     return {g: s / (n + 2) for g, (s, n) in acc.items()}, mean
 
 
-def recommend(movies, who, available=None, limit=12):
+def within(rating, limit, ladder):
+    """Whether a title rated rating passes limit on the region's ladder;
+    one without a rating there does not."""
+    return limit is None or (rating in ladder and limit in ladder and ladder.index(rating) <= ladder.index(limit))
+
+
+def age_limit(people, who, ladder):
+    """The strictest age limit among who and whose it is: (rating, names),
+    (None, []) when nobody has one."""
+    limits = [(p['max_rating'], p['name']) for p in people if p['name'] in who and p.get('max_rating') in ladder]
+    if not limits:
+        return None, []
+    low = min(ladder.index(r) for r, _ in limits)
+    return ladder[low], [n for r, n in limits if ladder.index(r) == low]
+
+
+def recommend(movies, who, available=None, limit=12, allowed=None):
     """Rank titles for the people in who: what at least one of them wants
     (or a new season of a series they started), shared wishes first, then
     by genre affinity, TMDB rating and streaming availability. A title that
@@ -123,7 +139,7 @@ def recommend(movies, who, available=None, limit=12):
     """
     affinity, mean = genre_affinity(movies, who)
     available = available or {}
-    out = []
+    out, hidden = [], 0
     for m in movies:
         fresh = new_seasons(m, who)
         on_list = wanted_by_all(m, who) or bool(fresh)
@@ -135,6 +151,9 @@ def recommend(movies, who, available=None, limit=12):
         again = [n for n in rewatchers(m) if n in who]
         claimed = m['wanted_by'] or m['viewings'] or m['ratings']
         if claimed and not (on_list or some):
+            continue
+        if allowed and not allowed(m):  # above the age limit
+            hidden += 1
             continue
         reasons = []
         score = 0.0
@@ -176,7 +195,7 @@ def recommend(movies, who, available=None, limit=12):
     out.sort(key=lambda x: (-x['score'], x['title'].lower(), x['id']))
     return {'who': list(who), 'average': round(mean, 2) if mean is not None else None,
             'affinity': {g: round(v, 2) for g, v in sorted(affinity.items(), key=lambda x: -x[1])},
-            'items': out[:limit]}
+            'items': out[:limit], 'age_hidden': hidden}
 
 
 # ---------- duplicates ----------

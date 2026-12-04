@@ -7,10 +7,13 @@ from .i18n import Missing, Problem
 
 SCHEMA = """
 -- hidden: left out of filters and pickers, everything of theirs stays.
+-- max_rating: the highest age rating of the region for them when catching
+-- up and in suggestions; NULL: all.
 CREATE TABLE IF NOT EXISTS person (
   id INTEGER PRIMARY KEY,
   name TEXT NOT NULL UNIQUE,
-  hidden INTEGER NOT NULL DEFAULT 0
+  hidden INTEGER NOT NULL DEFAULT 0,
+  max_rating TEXT
 );
 -- A title: a film or a series ("serie"). The TMDB id is only unique per
 -- kind, film 123 and series 123 are different titles. seasons is the number
@@ -31,7 +34,7 @@ CREATE TABLE IF NOT EXISTS movie (
   series_status TEXT,
   tmdb_checked_at TEXT,
   added_at TEXT NOT NULL,
-  -- German age rating from TMDB: NULL not fetched yet, '' TMDB has none.
+  -- Age rating of the region from TMDB: NULL not fetched yet, '' none.
   fsk TEXT,
   UNIQUE (kind, tmdb_id)
 );
@@ -109,9 +112,11 @@ def connect(path):
     con.execute('PRAGMA foreign_keys = OFF')
     con.execute('PRAGMA journal_mode = WAL')
     con.executescript(SCHEMA)
-    if 'hidden' not in [r['name'] for r in con.execute('PRAGMA table_info(person)')]:
-        with con:
-            con.execute('ALTER TABLE person ADD COLUMN hidden INTEGER NOT NULL DEFAULT 0')
+    have = [r['name'] for r in con.execute('PRAGMA table_info(person)')]
+    for col, decl in (('hidden', 'INTEGER NOT NULL DEFAULT 0'), ('max_rating', 'TEXT')):
+        if col not in have:
+            with con:
+                con.execute(f'ALTER TABLE person ADD COLUMN {col} {decl}')
     migrate_circle_watchlist(con)
     migrate_circles(con)
     migrate_series(con)
@@ -235,7 +240,7 @@ COMMIT;
 
 def people(con, with_hidden=True):
     """Everyone in the order they were added; hidden is a bool."""
-    rows = con.execute('SELECT id, name, hidden FROM person ORDER BY id')
+    rows = con.execute('SELECT id, name, hidden, max_rating FROM person ORDER BY id')
     out = [{**dict(r), 'hidden': bool(r['hidden'])} for r in rows]
     return out if with_hidden else [p for p in out if not p['hidden']]
 
@@ -249,7 +254,7 @@ def person_usage(con, person_id):
 
 
 def person_by_name(con, name):
-    row = con.execute('SELECT id, name FROM person WHERE lower(name) = lower(?)', (name.strip(),)).fetchone()
+    row = con.execute('SELECT id, name, max_rating FROM person WHERE lower(name) = lower(?)', (name.strip(),)).fetchone()
     return dict(row) if row else None
 
 
@@ -468,7 +473,10 @@ def _visible_others(con, person_id):
     return con.execute('SELECT COUNT(*) FROM person WHERE hidden = 0 AND id != ?', (person_id,)).fetchone()[0]
 
 
-def update_person(con, person_id, name=None, hidden=None):
+KEEP = object()  # update_person: leave max_rating as it is
+
+
+def update_person(con, person_id, name=None, hidden=None, max_rating=KEEP):
     if not con.execute('SELECT 1 FROM person WHERE id = ?', (person_id,)).fetchone():
         raise Missing('Person not found')
     if hidden and not _visible_others(con, person_id):
@@ -478,6 +486,8 @@ def update_person(con, person_id, name=None, hidden=None):
             con.execute('UPDATE person SET name = ? WHERE id = ?', (_person_name(con, name, person_id), person_id))
         if hidden is not None:
             con.execute('UPDATE person SET hidden = ? WHERE id = ?', (int(bool(hidden)), person_id))
+        if max_rating is not KEEP:
+            con.execute('UPDATE person SET max_rating = ? WHERE id = ?', (max_rating, person_id))
 
 
 def delete_person(con, person_id):

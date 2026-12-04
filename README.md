@@ -14,6 +14,9 @@ a page without a framework. The page speaks German and English.
   your taste in genres, the TMDB rating, and whether it is on your services.
 - **Catch up**: well-known titles one after another, to log what you have
   seen in a few taps.
+- **Age limits** per person: catching up shows a kid only titles up to their
+  age rating, and suggestions for a group keep to its strictest limit unless
+  you show all. A help, not parental control: there is no login.
 - **Streaming offers** per title, with your services and shops ticked in the
   settings.
 
@@ -90,9 +93,9 @@ on the internet as it is.
 | `FILMREGAL_DB` | `data/filmregal.db` | Database file |
 | `FILMREGAL_HOST`, `FILMREGAL_PORT` | `127.0.0.1`, `8080` | Address to listen on |
 
-The age filter for kids when catching up and the price link to JustWatch
-exist for `DE`, `AT`, `CH`, `US` and `GB`; elsewhere the title page links to
-its offers at TMDB.
+The age ratings to pick from come from TMDB for the region. The price link
+to JustWatch exists for `DE`, `AT`, `CH`, `US` and `GB`; elsewhere the title
+page links to its offers at TMDB.
 
 The page language follows the browser and can be switched in the settings
 (⚙), per device. Another language: copy `app/static/lang/en.js` to

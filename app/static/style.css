@@ -268,14 +268,14 @@ button.icon:hover { color: var(--down); border-color: var(--line); }
 #settings-dialog h4 { margin: 14px 0 4px; font-size: 0.95rem; }
 .people-list { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 6px; }
 .person-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-.person-row input { flex: 1; min-width: 120px; }
+.person-row input { flex: 1; min-width: 100px; }
 .person-row.is-hidden .avatar { filter: grayscale(1); opacity: 0.6; }
 .person-row.is-hidden input { color: var(--text-2); }
 .person-add { display: flex; gap: 8px; margin-top: 4px; }
 .lang-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 4px 0 8px; }
 .lang-row label { font-weight: 600; }
 .welcome { max-width: 560px; margin-top: 20px; }
-.person-add input { flex: 1; }
+.person-add input { flex: 1; min-width: 0; }
 .provider-list.is-off { opacity: 0.5; }
 .switch { font-weight: 600; }
 .pick-name { flex: 1; }

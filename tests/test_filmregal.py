@@ -377,6 +377,23 @@ class FskTest(unittest.TestCase):
         self.assertEqual('12', tmdb._age_rating({'content_ratings': {'results': [{'iso_3166_1': 'DE', 'rating': '12'}]}}, 'serie'))
         self.assertEqual('', tmdb._age_rating({}, 'serie'))
 
+    def test_rating_ladder_lowest_first_without_not_rated(self):
+        certs = {'certifications': {'US': [{'certification': 'R', 'order': 4}, {'certification': 'NR', 'order': 0},
+                                           {'certification': 'G', 'order': 1}]}}
+        with mock.patch.object(tmdb, '_get', return_value=certs), mock.patch.object(tmdb, 'REGION', 'US'):
+            self.assertEqual(['G', 'R'], tmdb.ratings('film'))
+
+    def test_limits_follow_the_ladder(self):
+        ladder = ['0', '6', '12', '16', '18']
+        self.assertEqual([True, True, False, False], [logic.within(r, '12', ladder) for r in ('6', '12', '16', '')])
+        self.assertTrue(logic.within('', None, ladder), 'no limit lets everything through')
+        self.assertFalse(logic.within('12', 'PG-13', ladder), 'a limit not on the ladder lets nothing through')
+        people = [{'name': 'Kim', 'max_rating': '12'}, {'name': 'Robin', 'max_rating': '6'},
+                  {'name': 'Jo', 'max_rating': '6'}, {'name': 'Alex', 'max_rating': None}]
+        self.assertEqual(('6', ['Robin', 'Jo']), logic.age_limit(people, ['Kim', 'Robin', 'Jo'], ladder))
+        self.assertEqual(('12', ['Kim']), logic.age_limit(people, ['Kim', 'Alex'], ladder))
+        self.assertEqual((None, []), logic.age_limit(people, ['Alex'], ladder))
+
     def test_paired_series_genres_count_as_film_genres(self):
         lists = {'film': {28: 'Action', 12: 'Abenteuer', 18: 'Drama'}, 'serie': {10759: 'Action & Adventure', 18: 'Drama'}}
         with mock.patch.object(tmdb, 'genre_list', lists.get), mock.patch.dict(tmdb.GENRE_NAMES, clear=True):
@@ -555,6 +572,7 @@ class ApiTest(unittest.TestCase):
                     'poster_path': None, 'overview': '', 'tmdb_rating': 7.0, 'popularity': 1, 'genre_ids': [28], 'votes': votes}
         pages = {'film': [hit('film', 9001, 'Alpha', 900), hit('film', 9002, 'Beta', 800), hit('film', 9003, 'Gamma', 700)],
                  'serie': [hit('serie', 9101, 'Serie Eins', 850)]}
+        ages = {('film', 9001): '12', ('film', 9002): '6', ('film', 9003): '16', ('serie', 9101): ''}
         calls = []
 
         def discover(kind, page=1, max_rating=None):
@@ -567,12 +585,16 @@ class ApiTest(unittest.TestCase):
             return {**x, 'genres': ['Action'], 'fsk': '12', **({'seasons': 3} if kind == 'serie' else {})}
 
         server.DISCOVER.clear()
+        server.AGES.clear()
         tmdb.GENRE_NAMES.clear()
         self.addCleanup(lambda: server.CON.execute('DELETE FROM skip') and server.CON.commit())
+        self.addCleanup(lambda: server.CON.execute("DELETE FROM setting WHERE key LIKE 'ratings:%'") and server.CON.commit())
         self.addCleanup(server.DISCOVER.clear)
+        self.addCleanup(server.AGES.clear)
         self.addCleanup(tmdb.GENRE_NAMES.clear)
         for name, fn in (('enabled', lambda: True), ('discover', discover), ('details', details),
-                         ('genre_list', lambda kind: {28: 'Action'})):
+                         ('genre_list', lambda kind: {28: 'Action'}), ('age_rating', lambda i, kind='film': ages[(kind, i)]),
+                         ('ratings', lambda kind: ['0', '6', '12', '16', '18'])):
             patcher = mock.patch.object(tmdb, name, fn)
             patcher.start()
             self.addCleanup(patcher.stop)
@@ -696,17 +718,70 @@ class ApiTest(unittest.TestCase):
             server.CON.execute('UPDATE skip SET added_at = ?', (long_ago,))
         self.assertEqual(['Alpha', 'Gamma'], titles(), 'not seen comes back, no interest stays away')
 
-    def test_catchup_for_kids_filters_films_only(self):
+    def ladders(self, serie=None):
+        """The age ratings of the region as if fetched from TMDB; every limit
+        goes again afterwards."""
+        film = ['0', '6', '12', '16', '18']
+        for kind, steps in (('film', film), ('serie', serie or film)):
+            db.set_setting(server.CON, f'ratings:{server.REGION}:{kind}', steps)
+
+        def reset():
+            with server.CON:
+                server.CON.execute("DELETE FROM setting WHERE key LIKE 'ratings:%'")
+                server.CON.execute('UPDATE person SET max_rating = NULL')
+        self.addCleanup(reset)
+
+    def limit(self, name, rating):
+        return self.call('PUT', f'/api/people/{db.person_by_name(server.CON, name)["id"]}', {'max_rating': rating})
+
+    def test_age_limit_per_person_when_catching_up(self):
         calls = self.fake_tmdb()
-        self.assertEqual('12', self.call('GET', '/api/state')[1]['kids_rating'], 'FSK 12 in Germany')
-        status, res = self.call('GET', '/api/catchup?person=Robin&kind=serie&kids=1')
-        self.assertEqual((200, [], None), (status, res['items'], res['next']))
-        status, res = self.call('GET', '/api/catchup?person=Robin&kind=all&kids=1')
-        self.assertEqual({'film'}, {i['kind'] for i in res['items']})
-        self.assertEqual([('film', 1, '12')], calls)
-        with mock.patch.object(server, 'REGION', 'XX'):
-            self.assertEqual(400, self.call('GET', '/api/catchup?person=Robin&kids=1')[0], 'no age rating known there')
-        self.assertEqual(400, self.call('GET', '/api/catchup?person=Niemand')[0])
+        self.ladders()
+        self.assertEqual(['0', '6', '12', '16', '18'], self.call('GET', '/api/state')[1]['ratings'])
+        status, state = self.limit('Robin', '12')
+        self.assertEqual((200, '12'), (status, next(p['max_rating'] for p in state['people'] if p['name'] == 'Robin')))
+        for bad in ('PG-13', 12, ['12']):
+            self.assertEqual(400, self.limit('Robin', bad)[0], bad)
+        self.call('PUT', f'/api/people/{db.person_by_name(server.CON, "Robin")["id"]}', {'hidden': False})
+        self.assertEqual('12', db.person_by_name(server.CON, 'Robin')['max_rating'], 'other changes keep it')
+
+        status, res = self.call('GET', '/api/catchup?person=Robin&kind=all')
+        self.assertEqual((200, '12', []), (status, res['age_limit'], res['left_out']))
+        self.assertEqual({('film', 1, '12'), ('serie', 1, '12')}, set(calls), 'films and series filtered at TMDB')
+        self.assertEqual({'Alpha': '12', 'Beta': '6', 'Serie Eins': ''}, {i['title']: i['fsk'] for i in res['items']},
+                         'Gamma is rated above it after all; no rating of our own: TMDB filtered it')
+        calls.clear()
+        self.call('GET', '/api/catchup?person=Kim&kind=film')
+        self.assertEqual([('film', 1, None)], calls, 'Kim has no limit')
+
+        self.ladders(serie=['TV-Y', 'TV-14'])  # series rated differently, as in the US
+        status, res = self.call('GET', '/api/catchup?person=Robin&kind=serie')
+        self.assertEqual((200, [], None, ['serie']), (status, res['items'], res['next'], res['left_out']))
+        state = self.limit('Robin', None)[1]
+        self.assertIsNone(next(p['max_rating'] for p in state['people'] if p['name'] == 'Robin'))
+
+    def test_suggestions_take_the_strictest_limit(self):
+        self.ladders()
+        mine = {'Trickfilm': '6', 'Krimi': '16', 'Ohne Freigabe': ''}
+        ids = []
+        for title, fsk in mine.items():
+            _, m = self.call('POST', '/api/movies', {'title': title, 'wanted_by': ['Kim', 'Robin']})
+            db.set_fsk(server.CON, m['id'], fsk)
+            ids.append(m['id'])
+        self.addCleanup(lambda: [self.call('DELETE', f'/api/movies/{i}') for i in ids])
+        self.limit('Robin', '12')
+        self.limit('Jo', '16')
+        get = lambda q: self.call('GET', f'/api/recommendations?kind=film&{q}')[1]
+        titles = lambda q: {i['title'] for i in get(q)['items']} & set(mine)
+        rec = get('who=Kim,Robin')
+        self.assertEqual({'rating': '12', 'names': ['Robin'], 'lifted': False}, rec['age_limit'])
+        self.assertGreaterEqual(rec['age_hidden'], 2)
+        self.assertEqual({'Trickfilm'}, titles('who=Kim,Robin'), 'no rating counts as above the limit')
+        self.assertEqual(set(mine), titles('who=Kim,Robin&all_ages=1'))
+        self.assertTrue(get('who=Kim,Robin&all_ages=1')['age_limit']['lifted'])
+        self.assertEqual({'Trickfilm', 'Krimi'}, titles('who=Kim,Jo'))
+        self.assertIsNone(get('who=Kim')['age_limit'])
+        self.assertEqual(set(mine), titles('who=Kim'))
 
     def test_static_files_and_no_path_escape(self):
         with urllib.request.urlopen(self.base + '/') as res:
