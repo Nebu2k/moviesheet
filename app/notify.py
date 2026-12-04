@@ -2,7 +2,7 @@
 services, or a new season of a series someone started. A JSON POST with
 title and message, as Home Assistant and Gotify take it.
 
-    python3 -m app.notify      sends a test message to FILMREGAL_NOTIFY_URL
+    python3 -m app.notify      sends a test message to MOVIESHEET_NOTIFY_URL
 """
 import json
 import os
@@ -10,15 +10,15 @@ import urllib.request
 
 from . import i18n, tmdb
 
-URL = os.environ.get('FILMREGAL_NOTIFY_URL', '').strip()
+URL = os.environ.get('MOVIESHEET_NOTIFY_URL', '').strip()
 # The page's address, for a link to the title; none without it.
-PAGE = os.environ.get('FILMREGAL_URL', '').strip().rstrip('/')
+PAGE = os.environ.get('MOVIESHEET_URL', '').strip().rstrip('/')
 LANG = next((c for c in i18n.LANGUAGES if tmdb.LANGUAGE.lower().startswith(c)), 'en')
 SUMMARY_FROM = 4  # titles available at once that make one message
 
 
 def _payload(event, message, people=(), movie_id=None, poster=None):
-    out = {'title': 'Filmregal', 'message': message, 'event': event, 'people': list(people)}
+    out = {'title': 'MovieSheet', 'message': message, 'event': event, 'people': list(people)}
     if PAGE:
         out['url'] = f'{PAGE}/#title/{movie_id}' if movie_id else f'{PAGE}/'
     if poster:
@@ -57,13 +57,13 @@ def messages(rows, lang=LANG):
 
 def post(payload, url=None):
     req = urllib.request.Request(url or URL, data=json.dumps(payload, ensure_ascii=False).encode(),
-                                 headers={'Content-Type': 'application/json', 'User-Agent': 'filmregal'})
+                                 headers={'Content-Type': 'application/json', 'User-Agent': 'moviesheet'})
     with urllib.request.urlopen(req, timeout=15):
         pass
 
 
 if __name__ == '__main__':
     if not URL:
-        raise SystemExit('FILMREGAL_NOTIFY_URL is not set')
-    post(_payload('test', i18n.text(LANG, 'Test from Filmregal: notifications arrive.')))
+        raise SystemExit('MOVIESHEET_NOTIFY_URL is not set')
+    post(_payload('test', i18n.text(LANG, 'Test from MovieSheet: notifications arrive.')))
     print('sent')

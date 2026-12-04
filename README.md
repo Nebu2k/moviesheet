@@ -1,9 +1,10 @@
-# Filmregal
+# <img src="app/static/favicon.svg" alt="" width="40" align="top"> MovieSheet
 
 A shelf for the films and series of a household: what you watched, when and
 with whom, how everyone liked it, what is on whose watchlist, and what to
 watch next together. Small on purpose: the Python standard library, SQLite and
-a page without a framework. The page speaks German and English.
+a page without a framework. The page speaks German and English. Formerly
+called Filmregal; part of the Seb-IT Sheet apps, an iOS app is planned.
 
 - **Watched**: evenings with whoever was there (any combination), a date if
   you know it, finished seasons for series.
@@ -47,33 +48,33 @@ docker compose up -d           # http://localhost:8080
 
 ### Kubernetes
 
-The repository root is a kustomize base: namespace `filmregal`, a 1 GiB
+The repository root is a kustomize base: namespace `moviesheet`, a 1 GiB
 volume, the official Python image with the code as a ConfigMap, and a
 service on port 80. Add an Ingress in your overlay:
 
 ```yaml
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
-namespace: filmregal
+namespace: moviesheet
 resources:
-  - https://github.com/Nebu2k/filmregal?ref=v1.0.0
+  - https://github.com/Nebu2k/moviesheet?ref=v1.2.0
   - ingress.yaml
 patches:
   # Only outside Germany, see below.
-  - target: { kind: Deployment, name: filmregal }
+  - target: { kind: Deployment, name: moviesheet }
     patch: |
       - op: add
         path: /spec/template/spec/containers/0/env/-
-        value: { name: FILMREGAL_REGION, value: US }
+        value: { name: MOVIESHEET_REGION, value: US }
       - op: add
         path: /spec/template/spec/containers/0/env/-
-        value: { name: FILMREGAL_LANGUAGE, value: en-US }
+        value: { name: MOVIESHEET_LANGUAGE, value: en-US }
 ```
 
-The TMDB token goes into a Secret `filmregal-tmdb`:
+The TMDB token goes into a Secret `moviesheet-tmdb`:
 
 ```sh
-kubectl -n filmregal create secret generic filmregal-tmdb --from-literal=token=your-token
+kubectl -n moviesheet create secret generic moviesheet-tmdb --from-literal=token=your-token
 ```
 
 The volume uses the cluster's default storage class and holds the only copy
@@ -81,7 +82,7 @@ of the database: back it up.
 
 ## There is no login
 
-Whoever reaches the page can change everything. Run Filmregal in your home
+Whoever reaches the page can change everything. Run MovieSheet in your home
 network or VPN, or behind a reverse proxy that asks for a login. Never put it
 on the internet as it is.
 
@@ -90,12 +91,12 @@ on the internet as it is.
 | Variable | Default | |
 |---|---|---|
 | `TMDB_TOKEN` | | TMDB "API Read Access Token" from [your TMDB account](https://www.themoviedb.org/settings/api), free for non-commercial use. Without it you add titles by hand, without posters, search, streaming offers or catch up. |
-| `FILMREGAL_REGION` | `DE` | Country for streaming offers and age ratings (ISO 3166-1: `US`, `GB`, `AT`, …) |
-| `FILMREGAL_LANGUAGE` | `de-DE` | Language of titles, overviews and genres from TMDB (`en-US`, …). Stored with each title, so a change applies to titles added afterwards. |
-| `FILMREGAL_NOTIFY_URL` | | Webhook for notifications: a JSON POST with `title`, `message`, `event` and `people`, plus `url` and `image` (the poster) when known. Home Assistant (a webhook trigger) and Gotify take it as it is. `python3 -m app.notify` sends a test. |
-| `FILMREGAL_URL` | | The page's address, for links in notifications |
-| `FILMREGAL_DB` | `data/filmregal.db` | Database file |
-| `FILMREGAL_HOST`, `FILMREGAL_PORT` | `127.0.0.1`, `8080` | Address to listen on |
+| `MOVIESHEET_REGION` | `DE` | Country for streaming offers and age ratings (ISO 3166-1: `US`, `GB`, `AT`, …) |
+| `MOVIESHEET_LANGUAGE` | `de-DE` | Language of titles, overviews and genres from TMDB (`en-US`, …). Stored with each title, so a change applies to titles added afterwards. |
+| `MOVIESHEET_NOTIFY_URL` | | Webhook for notifications: a JSON POST with `title`, `message`, `event` and `people`, plus `url` and `image` (the poster) when known. Home Assistant (a webhook trigger) and Gotify take it as it is. `python3 -m app.notify` sends a test. |
+| `MOVIESHEET_URL` | | The page's address, for links in notifications |
+| `MOVIESHEET_DB` | `data/moviesheet.db` | Database file |
+| `MOVIESHEET_HOST`, `MOVIESHEET_PORT` | `127.0.0.1`, `8080` | Address to listen on |
 
 The age ratings to pick from come from TMDB for the region. The price link
 to JustWatch exists for `DE`, `AT`, `CH`, `US` and `GB`; elsewhere the title

@@ -1,4 +1,4 @@
-"""SQLite storage for Filmregal. Standard library only."""
+"""SQLite storage for MovieSheet. Standard library only."""
 import json
 import sqlite3
 from datetime import datetime, timedelta, timezone
@@ -92,7 +92,7 @@ CREATE TABLE IF NOT EXISTS skip (
   poster_path TEXT,
   PRIMARY KEY (person_id, kind, tmdb_id)
 );
--- News for the webhook (FILMREGAL_NOTIFY_URL): a title on a watchlist newly
+-- News for the webhook (MOVIESHEET_NOTIFY_URL): a title on a watchlist newly
 -- on the household's services (detail: the service), or a new season of a
 -- series someone started (detail: the season). Each one once; sent_at stays
 -- NULL until the webhook took it.

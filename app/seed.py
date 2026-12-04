@@ -77,4 +77,4 @@ def seed(path):
 
 
 if __name__ == '__main__':
-    seed(sys.argv[1] if len(sys.argv) > 1 else 'data/filmregal.db')
+    seed(sys.argv[1] if len(sys.argv) > 1 else 'data/moviesheet.db')

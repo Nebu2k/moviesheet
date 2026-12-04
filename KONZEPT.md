@@ -1,6 +1,6 @@
-# Filmregal: Konzept
+# MovieSheet: Konzept
 
-Was Filmregal abbildet, warum so, und was bewusst fehlt. Bedienung und
+Was MovieSheet abbildet, warum so, und was bewusst fehlt. Bedienung und
 Betrieb stehen in der [`README.md`](README.md).
 
 ## 1. Datenmodell
@@ -61,7 +61,7 @@ Betrieb stehen in der [`README.md`](README.md).
 - Die Angebote holt der Server stündlich im Hintergrund für alle Titel (je
   Titel höchstens einmal die Woche, auf einer Merkliste täglich), damit die
   Empfehlungen nicht auf TMDB warten.
-- **Benachrichtigungen** (nur mit `FILMREGAL_NOTIFY_URL`): Läuft ein Titel
+- **Benachrichtigungen** (nur mit `MOVIESHEET_NOTIFY_URL`): Läuft ein Titel
   von einer Merkliste neu bei einem eigenen Dienst, oder bekommt eine Serie,
   die jemand angefangen hat, eine neue Staffel, merkt sich der Server das als
   Neuigkeit und schickt sie stündlich als JSON an den Webhook, je Titel und
@@ -70,7 +70,7 @@ Betrieb stehen in der [`README.md`](README.md).
   also nichts aus. Ab vier Titeln auf einmal kommt eine Sammelnachricht. Ist
   der Webhook nicht erreichbar, versucht der Server es zwei Tage lang weiter.
   Die Nachricht nennt die Personen, für die es gilt, und verlinkt den Titel
-  (`#title/<id>`), wenn `FILMREGAL_URL` gesetzt ist.
+  (`#title/<id>`), wenn `MOVIESHEET_URL` gesetzt ist.
 
 ## 4. Sprachen und Regionen
 
@@ -82,10 +82,10 @@ Betrieb stehen in der [`README.md`](README.md).
   kommen als Daten, Fehlermeldungen übersetzt er nach `Accept-Language`
   (`app/i18n.py`).
 - **Inhalte** (Titel, Inhaltsangaben, Genres) kommen in der Sprache, die
-  `FILMREGAL_LANGUAGE` für die ganze Installation festlegt, und werden mit dem
+  `MOVIESHEET_LANGUAGE` für die ganze Installation festlegt, und werden mit dem
   Titel gespeichert. Ein Haushalt teilt sich das Regal, also auch dessen
   Sprache.
-- **Region** (`FILMREGAL_REGION`): Streaming-Angebote, Altersfreigaben samt
+- **Region** (`MOVIESHEET_REGION`): Streaming-Angebote, Altersfreigaben samt
   ihrer Stufen und der Preislink.
 
 ## 5. Betrieb

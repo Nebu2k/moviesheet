@@ -1,25 +1,25 @@
-# Filmregal with Docker Compose: the official python image runs the code
+# MovieSheet with Docker Compose: the official python image runs the code
 # from ./app, the database lives in ./data. See README.md.
 #
 #   mkdir -p data && docker compose up -d      # http://localhost:8080
 #
 # Settings go into a .env file next to this one (TMDB_TOKEN=..., and
-# FILMREGAL_REGION / FILMREGAL_LANGUAGE outside Germany, FILMREGAL_NOTIFY_URL
-# and FILMREGAL_URL for notifications).
+# MOVIESHEET_REGION / MOVIESHEET_LANGUAGE outside Germany, MOVIESHEET_NOTIFY_URL
+# and MOVIESHEET_URL for notifications).
 services:
-  filmregal:
+  moviesheet:
     image: python:3.13.9-slim-trixie
     command: ["python", "-m", "app.server"]
     working_dir: /srv
-    user: "${FILMREGAL_UID:-1000}:${FILMREGAL_GID:-1000}"
+    user: "${MOVIESHEET_UID:-1000}:${MOVIESHEET_GID:-1000}"
     environment:
-      FILMREGAL_HOST: 0.0.0.0
-      FILMREGAL_DB: /data/filmregal.db
-      FILMREGAL_REGION: ${FILMREGAL_REGION:-DE}
-      FILMREGAL_LANGUAGE: ${FILMREGAL_LANGUAGE:-de-DE}
+      MOVIESHEET_HOST: 0.0.0.0
+      MOVIESHEET_DB: /data/moviesheet.db
+      MOVIESHEET_REGION: ${MOVIESHEET_REGION:-DE}
+      MOVIESHEET_LANGUAGE: ${MOVIESHEET_LANGUAGE:-de-DE}
       TMDB_TOKEN: ${TMDB_TOKEN:-}
-      FILMREGAL_NOTIFY_URL: ${FILMREGAL_NOTIFY_URL:-}
-      FILMREGAL_URL: ${FILMREGAL_URL:-}
+      MOVIESHEET_NOTIFY_URL: ${MOVIESHEET_NOTIFY_URL:-}
+      MOVIESHEET_URL: ${MOVIESHEET_URL:-}
       PYTHONDONTWRITEBYTECODE: "1"
     volumes:
       - ./app:/srv/app:ro

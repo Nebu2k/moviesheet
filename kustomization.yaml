@@ -1,11 +1,11 @@
-# Filmregal on Kubernetes: the official python image runs the code, which
+# MovieSheet on Kubernetes: the official python image runs the code, which
 # comes in as a ConfigMap, so there is no image of its own to build. Use it
-# as a base and add an Ingress (and the Secret filmregal-tmdb) in your
+# as a base and add an Ingress (and the Secret moviesheet-tmdb) in your
 # overlay, see README.md. It sits at the repo root because kustomize refuses
 # files above the kustomization.
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
-namespace: filmregal
+namespace: moviesheet
 
 resources:
   - deploy/kubernetes/namespace.yaml
@@ -17,7 +17,7 @@ resources:
 # deployment maps each key back to its path under /srv/app. The hash suffix
 # rolls the pod on every code change.
 configMapGenerator:
-  - name: filmregal-app
+  - name: moviesheet-app
     files:
       - __init__.py=app/__init__.py
       - server.py=app/server.py
@@ -30,5 +30,6 @@ configMapGenerator:
       - static-app.js=app/static/app.js
       - static-style.css=app/static/style.css
       - static-favicon.svg=app/static/favicon.svg
+      - static-apple-touch-icon.png=app/static/apple-touch-icon.png
       - static-lang-en.js=app/static/lang/en.js
       - static-lang-de.js=app/static/lang/de.js

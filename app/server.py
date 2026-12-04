@@ -1,7 +1,7 @@
-"""Filmregal: HTTP server with a JSON API and the static page.
+"""MovieSheet: HTTP server with a JSON API and the static page.
 
   python3 -m app.server            # http://127.0.0.1:8080
-  FILMREGAL_DB=data/filme.db FILMREGAL_PORT=8080 python3 -m app.server
+  MOVIESHEET_DB=data/filme.db MOVIESHEET_PORT=8080 python3 -m app.server
 
 Standard library only. Optional: TMDB_TOKEN (posters, search, streaming).
 """
@@ -715,10 +715,10 @@ ROUTES = [
 
 
 class Handler(BaseHTTPRequestHandler):
-    server_version = 'filmregal'
+    server_version = 'moviesheet'
 
     def log_message(self, fmt, *args):
-        if os.environ.get('FILMREGAL_QUIET') != '1':
+        if os.environ.get('MOVIESHEET_QUIET') != '1':
             super().log_message(fmt, *args)
 
     def _send(self, status, body, ctype='application/json; charset=utf-8'):
@@ -805,11 +805,11 @@ def make_server(db_path, host='127.0.0.1', port=8080):
 
 
 def main():
-    host = os.environ.get('FILMREGAL_HOST', '127.0.0.1')
-    port = int(os.environ.get('FILMREGAL_PORT', '8080'))
-    srv = make_server(os.environ.get('FILMREGAL_DB', 'data/filmregal.db'), host, port)
+    host = os.environ.get('MOVIESHEET_HOST', '127.0.0.1')
+    port = int(os.environ.get('MOVIESHEET_PORT', '8080'))
+    srv = make_server(os.environ.get('MOVIESHEET_DB', 'data/moviesheet.db'), host, port)
     threading.Thread(target=refresh_loop, daemon=True).start()
-    print(f'Filmregal on http://{host}:{port}  (TMDB: {"on" if tmdb.enabled() else "off"})', flush=True)
+    print(f'MovieSheet on http://{host}:{port}  (TMDB: {"on" if tmdb.enabled() else "off"})', flush=True)
     try:
         srv.serve_forever()
     except KeyboardInterrupt:

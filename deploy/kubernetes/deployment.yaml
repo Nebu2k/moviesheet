@@ -1,10 +1,10 @@
 apiVersion: apps/v1
 kind: Deployment
 metadata:
-  name: filmregal
-  namespace: filmregal
+  name: moviesheet
+  namespace: moviesheet
   labels:
-    app.kubernetes.io/name: filmregal
+    app.kubernetes.io/name: moviesheet
   annotations:
     # TMDB_TOKEN is read once at start; a rotated token rolls the pod.
     reloader.stakater.com/auto: "true"
@@ -15,11 +15,11 @@ spec:
     type: Recreate
   selector:
     matchLabels:
-      app.kubernetes.io/name: filmregal
+      app.kubernetes.io/name: moviesheet
   template:
     metadata:
       labels:
-        app.kubernetes.io/name: filmregal
+        app.kubernetes.io/name: moviesheet
     spec:
       securityContext:
         runAsNonRoot: true
@@ -35,20 +35,20 @@ spec:
           command: ["python", "-m", "app.server"]
           workingDir: /srv
           env:
-            - name: FILMREGAL_HOST
+            - name: MOVIESHEET_HOST
               value: "0.0.0.0"
-            - name: FILMREGAL_PORT
+            - name: MOVIESHEET_PORT
               value: "8080"
-            - name: FILMREGAL_DB
-              value: /data/filmregal.db
+            - name: MOVIESHEET_DB
+              value: /data/moviesheet.db
             - name: PYTHONDONTWRITEBYTECODE
               value: "1"
             # TMDB read token (free, non-commercial) from the Secret
-            # filmregal-tmdb; optional, so the app also starts without it.
+            # moviesheet-tmdb; optional, so the app also starts without it.
             - name: TMDB_TOKEN
               valueFrom:
                 secretKeyRef:
-                  name: filmregal-tmdb
+                  name: moviesheet-tmdb
                   key: token
                   optional: true
           ports:
@@ -84,7 +84,7 @@ spec:
       volumes:
         - name: app
           configMap:
-            name: filmregal-app
+            name: moviesheet-app
             items:
               - { key: __init__.py, path: __init__.py }
               - { key: server.py, path: server.py }
@@ -97,8 +97,9 @@ spec:
               - { key: static-app.js, path: static/app.js }
               - { key: static-style.css, path: static/style.css }
               - { key: static-favicon.svg, path: static/favicon.svg }
+              - { key: static-apple-touch-icon.png, path: static/apple-touch-icon.png }
               - { key: static-lang-en.js, path: static/lang/en.js }
               - { key: static-lang-de.js, path: static/lang/de.js }
         - name: data
           persistentVolumeClaim:
-            claimName: filmregal-data
+            claimName: moviesheet-data

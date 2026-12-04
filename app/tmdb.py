@@ -15,8 +15,8 @@ API = 'https://api.themoviedb.org/3'
 IMAGE_BASE = 'https://image.tmdb.org/t/p/'
 # Titles, overviews and genres come in LANGUAGE; streaming offers and age
 # ratings are those of REGION. Both are fixed per installation.
-LANGUAGE = os.environ.get('FILMREGAL_LANGUAGE', 'de-DE')
-REGION = os.environ.get('FILMREGAL_REGION', 'DE').upper()
+LANGUAGE = os.environ.get('MOVIESHEET_LANGUAGE', 'de-DE')
+REGION = os.environ.get('MOVIESHEET_REGION', 'DE').upper()
 
 
 def token():
@@ -31,7 +31,7 @@ def enabled():
 def _get(path, **params):
     query = urllib.parse.urlencode({k: v for k, v in params.items() if v is not None})
     req = urllib.request.Request(f'{API}{path}?{query}', headers={
-        'Authorization': f'Bearer {token()}', 'Accept': 'application/json', 'User-Agent': 'filmregal/0.1'})
+        'Authorization': f'Bearer {token()}', 'Accept': 'application/json', 'User-Agent': 'moviesheet/0.1'})
     with urllib.request.urlopen(req, timeout=15) as res:
         return json.load(res)
 

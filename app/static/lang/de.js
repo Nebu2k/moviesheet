@@ -1,7 +1,7 @@
 'use strict';
 
 // German. A key missing here falls back to en.js.
-(window.FILMREGAL_LANGUAGES ||= []).push({
+(window.MOVIESHEET_LANGUAGES ||= []).push({
   code: 'de',
   name: 'Deutsch',
   locale: 'de-DE',
@@ -51,7 +51,7 @@
     hint_recs_one: (name) => `Vorschläge für ${name}.`,
     hint_recs_group: (names) => `Vorschläge für ${names} zusammen.`,
 
-    welcome_title: 'Willkommen im Filmregal',
+    welcome_title: 'Willkommen bei MovieSheet',
     welcome_text: 'Wer schaut mit? Lege die Personen an, die hier Filme und Serien eintragen und bewerten. Weitere kommen später in den Einstellungen dazu.',
     welcome_start: 'Los geht’s',
 

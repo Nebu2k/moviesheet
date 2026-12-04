@@ -1,6 +1,6 @@
 """Server messages for the page and the notifications. Written in English;
 TEXTS holds the translations, picked per request from the Accept-Language
-header the page sends (notifications: FILMREGAL_LANGUAGE). Messages only
+header the page sends (notifications: MOVIESHEET_LANGUAGE). Messages only
 API callers see stay English.
 
 A new language: add a dict under its code, and app/static/lang/<code>.js.
@@ -32,7 +32,7 @@ TEXTS = {
         '{title}: season {season} is out, for {names}.': '„{title}“: Staffel {season} ist da, für {names}.',
         '{count} titles on your watchlists are now on your services: {titles}':
             '{count} Titel von euren Merklisten laufen jetzt bei euren Diensten: {titles}',
-        'Test from Filmregal: notifications arrive.': 'Test von Filmregal: Benachrichtigungen kommen an.',
+        'Test from MovieSheet: notifications arrive.': 'Test von MovieSheet: Benachrichtigungen kommen an.',
     },
 }
 LANGUAGES = ('en', *TEXTS)

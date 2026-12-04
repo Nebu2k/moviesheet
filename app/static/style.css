@@ -44,7 +44,7 @@ h1, h2, h3 { font-family: ui-serif, 'New York', Georgia, serif; font-weight: 600
 h1 { font-size: 1.7rem; margin: 0; display: flex; align-items: center; gap: 10px; }
 h2 { font-size: 1.4rem; margin: 0 0 4px; }
 h3 { font-size: 1.05rem; margin: 0; }
-.logo { display: inline-grid; place-items: center; width: 36px; height: 36px; border-radius: 10px; background: var(--accent); color: var(--accent-text); font-size: 1.1rem; }
+.logo { display: block; width: 36px; height: 36px; }
 .muted { color: var(--text-2); }
 .small { font-size: 0.88rem; }
 .year { color: var(--text-2); font-weight: 400; }

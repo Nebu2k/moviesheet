@@ -1,6 +1,6 @@
 'use strict';
 
-// Filmregal page. Talks to the JSON API of app/server.py; no framework.
+// MovieSheet page. Talks to the JSON API of app/server.py; no framework.
 // Every text comes from lang/<code>.js through t().
 (() => {
   const POSTER = 'https://image.tmdb.org/t/p/w185';
@@ -10,16 +10,16 @@
   // Bookmarks from when the tabs had German names.
   const OLD_TABS = { gesehen: 'watched', merkliste: 'watchlist', empfehlungen: 'recommendations', nachtragen: 'catchup' };
 
-  const WHO_KEY = 'filmregal.who';
-  const KIND_KEY = 'filmregal.kind';
-  const LANG_KEY = 'filmregal.lang';
+  const WHO_KEY = 'moviesheet.who';
+  const KIND_KEY = 'moviesheet.kind';
+  const LANG_KEY = 'moviesheet.lang';
   const KINDS = ['all', 'film', 'serie'];
   const PERSON_TONES = 8;
   const state = { tab: 'watched', who: [], kind: 'all', q: '', info: null, welcome: false };
 
   // ---------- language ----------
 
-  const LANGS = window.FILMREGAL_LANGUAGES || [];
+  const LANGS = window.MOVIESHEET_LANGUAGES || [];
   const FALLBACK = LANGS.find((l) => l.code === 'en') || LANGS[0] || { code: 'en', locale: 'en', t: {} };
   let lang = FALLBACK;
   let fmt = {};
@@ -35,6 +35,11 @@
     get: (k) => { try { return localStorage.getItem(k); } catch { return null; } },
     set: (k, v) => { try { if (v == null) localStorage.removeItem(k); else localStorage.setItem(k, v); } catch { /* not remembered */ } },
   };
+  // Choices saved under the old name Filmregal.
+  for (const key of [WHO_KEY, KIND_KEY, LANG_KEY]) {
+    const old = store.get(key.replace('moviesheet.', 'filmregal.'));
+    if (old != null && store.get(key) == null) store.set(key, old);
+  }
 
   const browserTags = () => (navigator.languages && navigator.languages.length ? navigator.languages : [navigator.language || '']);
   const base = (tag) => String(tag).toLowerCase().split('-')[0];

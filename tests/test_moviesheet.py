@@ -14,7 +14,7 @@ import urllib.request
 from datetime import date, datetime, timedelta, timezone
 from unittest import mock
 
-os.environ['FILMREGAL_QUIET'] = '1'
+os.environ['MOVIESHEET_QUIET'] = '1'
 os.environ.pop('TMDB_TOKEN', None)
 
 from app import db, i18n, logic, notify, seed, server, tmdb  # noqa: E402
@@ -889,7 +889,7 @@ class ApiTest(unittest.TestCase):
 
     def test_static_files_and_no_path_escape(self):
         with urllib.request.urlopen(self.base + '/') as res:
-            self.assertIn(b'Filmregal', res.read())
+            self.assertIn(b'MovieSheet', res.read())
             self.assertIn("default-src 'self'", res.headers['Content-Security-Policy'])
         with self.assertRaises(urllib.error.HTTPError):
             urllib.request.urlopen(self.base + '/../server.py')

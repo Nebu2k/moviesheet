@@ -3,7 +3,7 @@
 // English, also the fallback for keys another language lacks.
 // A new language: copy this file to <code>.js, translate the values, add a
 // <script> line to index.html and a dict to app/i18n.py.
-(window.FILMREGAL_LANGUAGES ||= []).push({
+(window.MOVIESHEET_LANGUAGES ||= []).push({
   code: 'en',
   name: 'English',
   locale: 'en-GB',
@@ -57,7 +57,7 @@
     hint_recs_group: (names) => `Suggestions for ${names} together.`,
 
     // first start
-    welcome_title: 'Welcome to Filmregal',
+    welcome_title: 'Welcome to MovieSheet',
     welcome_text: 'Who is watching? Add the people who log and rate movies and series here. More can join later in the settings.',
     welcome_start: 'Get started',
 
