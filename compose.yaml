@@ -8,7 +8,7 @@
 # and MOVIESHEET_URL for notifications).
 services:
   moviesheet:
-    image: python:3.13.9-slim-trixie
+    image: python:3.15.2-slim-trixie
     command: ["python", "-m", "app.server"]
     working_dir: /srv
     user: "${MOVIESHEET_UID:-1000}:${MOVIESHEET_GID:-1000}"
