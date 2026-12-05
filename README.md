@@ -4,7 +4,9 @@ A shelf for the films and series of a household: what you watched, when and
 with whom, how everyone liked it, what is on whose watchlist, and what to
 watch next together. Small on purpose: the Python standard library, SQLite and
 a page without a framework. The page speaks German and English. Formerly
-called Filmregal; part of the Seb-IT Sheet apps, an iOS app is planned.
+called Filmregal; part of the Seb-IT Sheet apps, a free iOS app is planned.
+MovieSheet costs nothing; if you like it, you can support it through
+[GitHub Sponsors](https://github.com/sponsors/Nebu2k).
 
 - **Watched**: evenings with whoever was there (any combination), a date if
   you know it, finished seasons for series.
