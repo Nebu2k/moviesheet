@@ -100,7 +100,7 @@ on the internet as it is.
 | `TMDB_TOKEN` | | TMDB "API Read Access Token" from [your TMDB account](https://www.themoviedb.org/settings/api), free for non-commercial use. Without it you add titles by hand, without posters, search, streaming offers or catch up. |
 | `MOVIESHEET_REGION` | `DE` | Country for streaming offers and age ratings (ISO 3166-1: `US`, `GB`, `AT`, …) |
 | `MOVIESHEET_LANGUAGE` | `de-DE` | Language of titles, overviews and genres from TMDB (`en-US`, …). Stored with each title, so a change applies to titles added afterwards. |
-| `MOVIESHEET_NOTIFY_URL` | | Webhook for notifications: a JSON POST with `title`, `message`, `event` and `people`, plus `url` and `image` (the poster) when known. Home Assistant (a webhook trigger) and Gotify take it as it is. `python3 -m app.notify` sends a test. |
+| `MOVIESHEET_NOTIFY_URL` | | Webhook for notifications: a JSON POST with `title`, `message`, `event` and `people`, plus `url` and `image` (the poster) when known. [Home Assistant](#notifications-in-home-assistant) and Gotify take it as it is. `python3 -m app.notify` sends a test. |
 | `MOVIESHEET_URL` | | The page's address, for links in notifications |
 | `MOVIESHEET_DB` | `data/moviesheet.db` | Database file |
 | `MOVIESHEET_HOST`, `MOVIESHEET_PORT` | `127.0.0.1`, `8080` | Address to listen on |
@@ -114,6 +114,47 @@ The page language follows the browser and can be switched in the settings
 `<code>.js` and translate it, add it to `app/static/index.html`,
 `kustomization.yaml` and `deploy/kubernetes/deployment.yaml`, and put the
 server messages into `app/i18n.py`.
+
+## Notifications in Home Assistant
+
+An automation with a webhook trigger passes the messages on to the companion
+app on your phones. A tap opens the title, and the poster comes along when
+there is one. Paste this in the automation editor (⋮, Edit in YAML):
+
+```yaml
+alias: MovieSheet
+triggers:
+  - trigger: webhook
+    webhook_id: moviesheet-a-long-random-id
+    allowed_methods: [POST]
+    local_only: true
+actions:
+  - action: notify.mobile_app_your_phone
+    data:
+      title: "{{ trigger.json.title }}"
+      message: "{{ trigger.json.message }}"
+      data: >-
+        {%- set d = {} -%}
+        {%- if 'url' in trigger.json -%}{%- set d = dict(d, url=trigger.json.url, clickAction=trigger.json.url) -%}{%- endif -%}
+        {%- if 'image' in trigger.json -%}{%- set d = dict(d, image=trigger.json.image) -%}{%- endif -%}
+        {{ d }}
+mode: queued
+```
+
+Add one `notify` action per phone. `people` in each message names who it is
+for: to send a phone only its owner's titles, put its action in an `if` with
+the template condition `{{ 'Anna' in trigger.json.people }}`.
+
+Then set `MOVIESHEET_NOTIFY_URL` to
+`http://<home-assistant>:8123/api/webhook/moviesheet-a-long-random-id`, with
+Home Assistant's address in your network: `local_only` turns away calls from
+outside it. Whoever knows the id can send messages, so make it long and
+random. `MOVIESHEET_URL` gives the messages their link. A test message:
+
+```sh
+docker compose exec moviesheet python -m app.notify
+kubectl -n moviesheet exec deploy/moviesheet -- python -m app.notify
+```
 
 ## TMDB and JustWatch
 
