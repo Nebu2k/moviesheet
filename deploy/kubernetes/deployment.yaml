@@ -99,6 +99,7 @@ spec:
               - { key: static-style.css, path: static/style.css }
               - { key: static-favicon.svg, path: static/favicon.svg }
               - { key: static-apple-touch-icon.png, path: static/apple-touch-icon.png }
+              - { key: static-tmdb.svg, path: static/tmdb.svg }
               - { key: static-lang-en.js, path: static/lang/en.js }
               - { key: static-lang-de.js, path: static/lang/de.js }
         - name: data

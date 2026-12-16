@@ -31,7 +31,7 @@
     film: 'Film',
     serie: 'Serie',
     load_failed: (msg) => `Laden fehlgeschlagen: ${msg}`,
-    foot_tmdb: 'Filmdaten und Poster von TMDB. Diese Anwendung nutzt die TMDB-API, ist aber nicht von TMDB unterstützt oder zertifiziert. Streaming-Angebote: JustWatch.',
+    foot_tmdb: 'Filmdaten und Poster von TMDB. Streaming-Angebote: JustWatch.',
     foot_no_tmdb: 'Ohne TMDB-Anbindung: Filme und Serien werden von Hand angelegt, ohne Poster und Streaming-Angebote.',
 
     kind_all: 'Beides',

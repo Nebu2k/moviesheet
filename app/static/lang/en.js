@@ -35,7 +35,7 @@
     film: 'Movie',
     serie: 'Series',
     load_failed: (msg) => `Loading failed: ${msg}`,
-    foot_tmdb: 'Movie data and posters from TMDB. This product uses the TMDB API but is not endorsed or certified by TMDB. Streaming offers: JustWatch.',
+    foot_tmdb: 'Movie data and posters from TMDB. Streaming offers: JustWatch.',
     foot_no_tmdb: 'Without TMDB: movies and series are added by hand, without posters or streaming offers.',
 
     // filters and hints

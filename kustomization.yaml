@@ -32,5 +32,6 @@ configMapGenerator:
       - static-style.css=app/static/style.css
       - static-favicon.svg=app/static/favicon.svg
       - static-apple-touch-icon.png=app/static/apple-touch-icon.png
+      - static-tmdb.svg=app/static/tmdb.svg
       - static-lang-en.js=app/static/lang/en.js
       - static-lang-de.js=app/static/lang/de.js

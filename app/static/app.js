@@ -1143,10 +1143,20 @@
     if (OLD_TABS[raw]) history.replaceState(null, '', `#${tab}`);
   }
 
+  // TMDB's terms (section 3, 20 October 2023) ask for their logo and this
+  // notice, word for word, so it stays English in every language.
+  const TMDB_NOTICE = 'This application uses TMDB and the TMDB APIs but is not endorsed, certified, or otherwise approved by TMDB.';
+
   function renderFoot() {
     $('foot').replaceChildren(
       h('p', {}, h('button', { type: 'button', class: 'linkish', onclick: () => openReview(reviewYear()) }, t('review'))),
-      h('p', {}, state.info.tmdb ? t('foot_tmdb') : t('foot_no_tmdb')));
+      ...(state.info.tmdb ? [
+        // TMDB's logo as they publish it, unchanged and smaller than our own;
+        // the sentence after it says the same for screen readers.
+        h('img', { class: 'tmdb-logo', src: 'tmdb.svg', alt: '' }),
+        h('p', {}, t('foot_tmdb')),
+        h('p', { lang: 'en' }, TMDB_NOTICE),
+      ] : [h('p', {}, t('foot_no_tmdb'))]));
   }
 
   // ---------- Netflix history ----------

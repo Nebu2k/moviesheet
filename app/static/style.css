@@ -286,6 +286,8 @@ button.icon:hover { color: var(--down); border-color: var(--line); }
 
 .foot { color: var(--text-2); font-size: 0.82rem; padding-top: 24px; padding-bottom: 32px; }
 .foot p { margin: 4px 0; }
+/* TMDB's logo stays smaller than MovieSheet's own (.logo, 36px) and grows with the text. */
+.tmdb-logo { display: block; height: 0.75rem; width: auto; margin: 12px 0 6px; }
 
 /* catch-up */
 .catchup-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 18px; margin-bottom: 12px; min-height: 40px; }
