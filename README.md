@@ -178,7 +178,7 @@ kubectl -n moviesheet exec deploy/moviesheet -- python -m app.notify
 The iPhone app needs no webhook: it asks `GET /api/notices?since=<ISO time>`
 now and then and shows what is new for the person the phone belongs to. The
 server keeps notices 30 days, with or without `MOVIESHEET_NOTIFY_URL`.
-`GET /api/state` carries `api_version` (1 since the notices), so the app can
+`GET /api/state` carries `api` (1 since the notices), so the app can
 tell an older server.
 
 ## TMDB and JustWatch

@@ -10,4 +10,4 @@ Ideas, not promises.
 - **iOS app** for your own server, where the family keeps one shelf
   together; in testing. Without a server it shows a sample shelf to look
   around. The server has what it needs so far: `/api/notices` for the app's
-  notifications, `api_version` in the state, and the VPN way in the README.
+  notifications, `api` in the state, and the VPN way in the README.

@@ -1015,7 +1015,7 @@ class ApiTest(unittest.TestCase):
         self.assertEqual(2, len(sent), 'each notice once')
 
     def test_notices_for_the_app_without_a_webhook(self):
-        self.assertEqual(server.API_VERSION, self.call('GET', '/api/state')[1]['api_version'])
+        self.assertEqual(server.API_VERSION, self.call('GET', '/api/state')[1]['api'])
         mid = db.add_movie(server.CON, 'Dune', 2021, {'tmdb_id': 438631, 'title': 'Dune', 'poster_path': '/d.jpg'})
         db.set_want(server.CON, mid, 'Kim', True)
         sid = db.add_movie(server.CON, 'Andor', 2022, {'tmdb_id': 83867, 'title': 'Andor', 'seasons': 2}, kind='serie')

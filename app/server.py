@@ -118,7 +118,7 @@ def ladder(kind):
 
 def get_state(_q, _b):
     people = [{**p, 'usage': db.person_usage(CON, p['id'])} for p in db.people(CON)]
-    return {'api_version': API_VERSION, 'people': people, 'tmdb': tmdb.enabled(), 'region': REGION, 'ratings': ladder('film'),
+    return {'api': API_VERSION, 'people': people, 'tmdb': tmdb.enabled(), 'region': REGION, 'ratings': ladder('film'),
             'price_search': PRICE_SEARCH.get(REGION), 'years': db.viewing_years(CON), **settings()}
 
 
