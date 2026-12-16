@@ -93,9 +93,22 @@ Whoever reaches the page can change everything. Run MovieSheet in your home
 network or VPN, or behind a reverse proxy that asks for a login. Never put it
 on the internet as it is.
 
-Away from home, the iPhone app and the page reach the server the same way:
-through a VPN into your home network (WireGuard on the router, or Tailscale),
-with nothing opened to the internet.
+## Away from home
+
+The page and the iPhone app reach the server the same way: through a VPN
+into your home network, with nothing opened to the internet. Two common ways:
+
+- **WireGuard on your router**, if it has a VPN server built in (many do).
+  Make one connection per phone, scan it into the WireGuard app, and switch
+  it on when you are out. The server keeps the address it has at home.
+- **Tailscale** on the computer that runs MovieSheet and on the phones. The
+  server is then reachable at that computer's Tailscale address, with the
+  same port, for example `http://100.101.102.103:8080`.
+
+Type into the app the address that opens the page in the phone's browser.
+The app speaks plain HTTP only to addresses in your network: IP addresses,
+names without a dot (`http://homeserver:8080`) and names ending in `.local`.
+Any other name needs HTTPS, as through a reverse proxy with a certificate.
 
 ## Settings
 
@@ -160,9 +173,18 @@ docker compose exec moviesheet python -m app.notify
 kubectl -n moviesheet exec deploy/moviesheet -- python -m app.notify
 ```
 
+## Notifications in the iPhone app
+
+The iPhone app needs no webhook: it asks `GET /api/notices?since=<ISO time>`
+now and then and shows what is new for the person the phone belongs to. The
+server keeps notices 30 days, with or without `MOVIESHEET_NOTIFY_URL`.
+`GET /api/state` carries `api_version` (1 since the notices), so the app can
+tell an older server.
+
 ## TMDB and JustWatch
 
-This product uses the TMDB API but is not endorsed or certified by TMDB. Film
+This application uses TMDB and the TMDB APIs but is not endorsed, certified,
+or otherwise approved by TMDB. Film
 data and posters come from [TMDB](https://www.themoviedb.org); the streaming
 offers come from JustWatch through TMDB. Both are credited on the page.
 

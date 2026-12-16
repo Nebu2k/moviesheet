@@ -10,6 +10,7 @@ import tempfile
 import threading
 import unittest
 import urllib.error
+import urllib.parse
 import urllib.request
 from datetime import date, datetime, timedelta, timezone
 from unittest import mock
@@ -1012,6 +1013,59 @@ class ApiTest(unittest.TestCase):
                          {p['message'] for p in sent})
         server.send_notices()
         self.assertEqual(2, len(sent), 'each notice once')
+
+    def test_notices_for_the_app_without_a_webhook(self):
+        self.assertEqual(server.API_VERSION, self.call('GET', '/api/state')[1]['api_version'])
+        mid = db.add_movie(server.CON, 'Dune', 2021, {'tmdb_id': 438631, 'title': 'Dune', 'poster_path': '/d.jpg'})
+        db.set_want(server.CON, mid, 'Kim', True)
+        sid = db.add_movie(server.CON, 'Andor', 2022, {'tmdb_id': 83867, 'title': 'Andor', 'seasons': 2}, kind='serie')
+        db.add_viewing(server.CON, sid, ['Robin'], None, season=1)
+        db.cache_providers(server.CON, mid, server.REGION, offers((9, 'Amazon Prime Video')))
+        with server.CON:
+            server.CON.execute("UPDATE provider_cache SET fetched_at = '2020-01-01T00:00:00+00:00'")
+            server.CON.execute("UPDATE movie SET tmdb_checked_at = NULL")
+        self.call('PUT', '/api/settings', {'my_providers': [8]})
+
+        def cleanup():
+            self.call('PUT', '/api/settings', {'my_providers': []})
+            for i in (mid, sid):
+                self.call('DELETE', f'/api/movies/{i}')
+        self.addCleanup(cleanup)
+        for patcher in (mock.patch.object(notify, 'URL', ''),
+                        mock.patch.dict(server.CATALOG, {'items': [{'id': 8, 'name': 'Netflix'}]}),
+                        mock.patch.object(tmdb, 'enabled', lambda: True),
+                        mock.patch.object(tmdb, 'providers', lambda i, kind='film': offers((8, 'Netflix'))),
+                        mock.patch.object(tmdb, 'details', lambda i, kind='film': {'seasons': 3, 'series_status': 'Returning Series'})):
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+        before = datetime.now(timezone.utc).replace(microsecond=0) - timedelta(seconds=1)
+        server.refresh_series()
+        server.warm_providers()
+        status, page = self.call('GET', '/api/notices?since=' + before.strftime('%Y-%m-%dT%H:%M:%SZ'))
+        self.assertEqual(200, status)
+        self.assertRegex(page['now'], r'^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$')
+        mine = [n for n in page['items'] if n['movie_id'] in (mid, sid)]
+        self.assertEqual({('available', 'Netflix', 'Dune', 'film', ('Kim',), '/d.jpg'),
+                          ('new_season', '3', 'Andor', 'serie', ('Robin',), None)},
+                         {(n['event'], n['detail'], n['title'], n['kind'], tuple(n['people']), n['poster_path']) for n in mine})
+        self.assertEqual(len(mine), len({n['key'] for n in mine}), 'a key per notice')
+        # A notice from the very second the app asks with counts, although the
+        # app writes "Z" and the stored times say "+00:00" ("+" sorts first).
+        with server.CON:
+            server.CON.execute('UPDATE notice SET created_at = ? WHERE movie_id = ?', (before.isoformat(), mid))
+        for spelling in (before.strftime('%Y-%m-%dT%H:%M:%SZ'), urllib.parse.quote(before.isoformat())):
+            got = self.call('GET', '/api/notices?since=' + spelling)[1]['items']
+            self.assertIn(mid, {n['movie_id'] for n in got}, spelling)
+        later = (datetime.now(timezone.utc) + timedelta(minutes=1)).strftime('%Y-%m-%dT%H:%M:%SZ')
+        self.assertEqual([], self.call('GET', f'/api/notices?since={later}')[1]['items'])
+        self.assertEqual(400, self.call('GET', '/api/notices?since=yesterday')[0])
+        with server.CON:
+            server.CON.execute("UPDATE notice SET created_at = '2020-01-01T00:00:00+00:00' WHERE movie_id = ?", (sid,))
+        self.assertEqual({mid}, {n['movie_id'] for n in self.call('GET', '/api/notices')[1]['items']} & {mid, sid},
+                         'older than NOTICE_KEEP_DAYS: not offered')
+        server.prune_notices()
+        self.assertEqual(0, server.CON.execute('SELECT COUNT(*) FROM notice WHERE movie_id = ?', (sid,)).fetchone()[0])
 
     def test_static_files_and_no_path_escape(self):
         with urllib.request.urlopen(self.base + '/') as res:

@@ -92,9 +92,10 @@ CREATE TABLE IF NOT EXISTS skip (
   poster_path TEXT,
   PRIMARY KEY (person_id, kind, tmdb_id)
 );
--- News for the webhook (MOVIESHEET_NOTIFY_URL): a title on a watchlist newly
--- on the household's services (detail: the service), or a new season of a
--- series someone started (detail: the season). Each one once; sent_at stays
+-- News for the webhook (MOVIESHEET_NOTIFY_URL) and the iPhone app
+-- (/api/notices): a title on a watchlist newly on the household's services
+-- (detail: the service), or a new season of a series someone started
+-- (detail: the season). Each one once, kept NOTICE_KEEP_DAYS; sent_at stays
 -- NULL until the webhook took it.
 CREATE TABLE IF NOT EXISTS notice (
   movie_id INTEGER NOT NULL REFERENCES movie(id) ON DELETE CASCADE,
@@ -477,13 +478,25 @@ def add_notice(con, movie_id, event, detail, people):
                     (movie_id, event, str(detail), json.dumps(list(people)), now_iso()))
 
 
-def pending_notices(con, since):
-    """Unsent notices from since on, oldest first, with their title."""
+def notices(con, since, unsent_only=False):
+    """Notices from since on, oldest first, with their title; only those the
+    webhook has not taken with unsent_only."""
     rows = con.execute(
         'SELECT n.movie_id, n.event, n.detail, n.people, n.created_at, m.title, m.kind, m.poster_path '
-        'FROM notice n JOIN movie m ON m.id = n.movie_id WHERE n.sent_at IS NULL AND n.created_at >= ? '
+        'FROM notice n JOIN movie m ON m.id = n.movie_id WHERE n.created_at >= ? '
+        + ('AND n.sent_at IS NULL ' if unsent_only else '') +
         'ORDER BY n.created_at, n.movie_id', (since,))
     return [{**dict(r), 'people': json.loads(r['people'])} for r in rows]
+
+
+def pending_notices(con, since):
+    """Unsent notices from since on, for the webhook."""
+    return notices(con, since, unsent_only=True)
+
+
+def prune_notices(con, before):
+    with con:
+        con.execute('DELETE FROM notice WHERE created_at < ?', (before,))
 
 
 def mark_sent(con, rows):

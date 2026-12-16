@@ -30,6 +30,11 @@ PRICE_SEARCH = {'DE': 'https://www.justwatch.com/de/Suche?q=', 'AT': 'https://ww
 PROVIDER_TTL = timedelta(days=7)
 WANTED_TTL = timedelta(days=1)  # titles on a watchlist, for notices
 NOTICE_DAYS = 2  # a notice the webhook did not take by then is dropped
+NOTICE_KEEP_DAYS = 30  # how long /api/notices has a notice for the app
+# Raised when the JSON API gains something the iPhone app relies on, so the
+# app can tell a server that is too old from one that fails.
+# 1: /api/notices.
+API_VERSION = 1
 SERIES_TTL = timedelta(days=1)
 AGE_TTL = timedelta(days=30)
 KINDS = ('film', 'serie')
@@ -113,7 +118,7 @@ def ladder(kind):
 
 def get_state(_q, _b):
     people = [{**p, 'usage': db.person_usage(CON, p['id'])} for p in db.people(CON)]
-    return {'people': people, 'tmdb': tmdb.enabled(), 'region': REGION, 'ratings': ladder('film'),
+    return {'api_version': API_VERSION, 'people': people, 'tmdb': tmdb.enabled(), 'region': REGION, 'ratings': ladder('film'),
             'price_search': PRICE_SEARCH.get(REGION), 'years': db.viewing_years(CON), **settings()}
 
 
@@ -252,10 +257,11 @@ def fresh_enough(movie, cached, fetched):
 
 def store_offers(movie, fresh, p=None):
     """Cache fresh offers. A title on a watchlist that is newly on the
-    household's services becomes a notice."""
+    household's services becomes a notice, with or without a webhook: the
+    iPhone app reads them too."""
     old, _ = db.cached_providers(CON, movie['id'], REGION)
     db.cache_providers(CON, movie['id'], REGION, fresh)
-    if notify.URL and movie.get('wanted_by'):
+    if movie.get('wanted_by'):
         for name in logic.newly_available(old, fresh, p or prefs()):
             db.add_notice(CON, movie['id'], 'available', name, movie['wanted_by'])
 
@@ -355,7 +361,7 @@ def refresh_series():
             m = db.movie(CON, s['id'])
             db.update_series(CON, s['id'], fresh)
             fans = logic.started_by(m) if m else []
-            if notify.URL and fans and m['seasons'] and (fresh.get('seasons') or 0) > m['seasons']:
+            if fans and m['seasons'] and (fresh.get('seasons') or 0) > m['seasons']:
                 db.add_notice(CON, m['id'], 'new_season', fresh['seasons'], fans)
 
 
@@ -400,6 +406,36 @@ def send_notices():
             db.mark_sent(CON, covered)
 
 
+def prune_notices():
+    before = (datetime.now(timezone.utc) - timedelta(days=NOTICE_KEEP_DAYS)).replace(microsecond=0).isoformat()
+    with LOCK:
+        db.prune_notices(CON, before)
+
+
+def get_notices(q, _b):
+    """Notices for the iPhone app's notifications, from since on (an ISO
+    time with its zone), NOTICE_KEEP_DAYS at most. "now" is the server's
+    clock taken before the query: the app's next since, so a notice made
+    while it asks comes again and none falls between two calls; the app
+    shows each key once."""
+    now = datetime.now(timezone.utc).replace(microsecond=0)
+    since = now - timedelta(days=NOTICE_KEEP_DAYS)
+    if q.get('since'):
+        try:
+            asked = datetime.fromisoformat(q['since'].strip().replace('Z', '+00:00'))
+        except ValueError:
+            asked = None
+        need(asked is not None, 'Not a time: {value}', value=q['since'])
+        if asked.tzinfo is None:
+            asked = asked.replace(tzinfo=timezone.utc)
+        since = max(since, asked.astimezone(timezone.utc).replace(microsecond=0))
+    items = [{'key': f"{r['movie_id']}:{r['event']}:{r['detail']}:{r['created_at']}", 'movie_id': r['movie_id'],
+              'event': r['event'], 'detail': r['detail'], 'people': r['people'], 'title': r['title'],
+              'kind': r['kind'], 'poster_path': r['poster_path']}
+             for r in db.notices(CON, since.isoformat())]
+    return {'items': items, 'now': now.strftime('%Y-%m-%dT%H:%M:%SZ')}
+
+
 def backfill_fsk():
     """Fetch the age rating of titles added before it was stored."""
     if not tmdb.enabled():
@@ -421,6 +457,7 @@ def refresh_loop():
         backfill_fsk()
         refresh_series()
         warm_providers()
+        prune_notices()
         send_notices()
         threading.Event().wait(3600)
 
@@ -806,6 +843,7 @@ ROUTES = [
     ('GET', r'/api/tmdb/search', get_tmdb_search),
     ('PUT', r'/api/settings', put_settings),
     ('GET', r'/api/provider-catalog', get_provider_catalog),
+    ('GET', r'/api/notices', get_notices),
 ]
 
 
