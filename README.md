@@ -4,9 +4,9 @@ A shelf for the films and series of a household: what you watched, when and
 with whom, how everyone liked it, what is on whose watchlist, and what to
 watch next together. Small on purpose: the Python standard library, SQLite and
 a page without a framework. The page speaks German and English. Formerly
-called Filmregal; part of the Seb-IT Sheet apps, a free iOS app is planned.
-MovieSheet costs nothing; if you like it, you can support it through
-[GitHub Sponsors](https://github.com/sponsors/Nebu2k).
+called Filmregal; part of the Seb-IT Sheet apps. An iPhone app for your own
+MovieSheet server is in testing. The server costs nothing; if you like it,
+you can support it through [GitHub Sponsors](https://github.com/sponsors/Nebu2k).
 
 - **Watched**: evenings with whoever was there (any combination), a date if
   you know it, finished seasons for series.
@@ -92,6 +92,10 @@ of the database: back it up.
 Whoever reaches the page can change everything. Run MovieSheet in your home
 network or VPN, or behind a reverse proxy that asks for a login. Never put it
 on the internet as it is.
+
+Away from home, the iPhone app and the page reach the server the same way:
+through a VPN into your home network (WireGuard on the router, or Tailscale),
+with nothing opened to the internet.
 
 ## Settings
 
