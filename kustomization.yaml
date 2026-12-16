@@ -16,6 +16,11 @@ resources:
 # ConfigMap keys cannot contain "/", so the files go in flat and the
 # deployment maps each key back to its path under /srv/app. The hash suffix
 # rolls the pod on every code change.
+#
+# Two ConfigMaps, the Python code and the page, because a client-side apply
+# (kubectl apply -k, Argo CD without ServerSideApply) copies each object into
+# an annotation of at most 256 KiB; one ConfigMap with everything outgrew it
+# in v1.2.4. A test keeps each one well below.
 configMapGenerator:
   - name: moviesheet-app
     files:
@@ -27,6 +32,8 @@ configMapGenerator:
       - i18n.py=app/i18n.py
       - notify.py=app/notify.py
       - netflix.py=app/netflix.py
+  - name: moviesheet-static
+    files:
       - static-index.html=app/static/index.html
       - static-app.js=app/static/app.js
       - static-style.css=app/static/style.css

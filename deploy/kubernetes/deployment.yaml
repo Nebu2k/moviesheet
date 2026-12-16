@@ -82,26 +82,33 @@ spec:
               port: http
             periodSeconds: 10
       volumes:
+        # One directory from two ConfigMaps (code and page, see
+        # kustomization.yaml).
         - name: app
-          configMap:
-            name: moviesheet-app
-            items:
-              - { key: __init__.py, path: __init__.py }
-              - { key: server.py, path: server.py }
-              - { key: db.py, path: db.py }
-              - { key: logic.py, path: logic.py }
-              - { key: tmdb.py, path: tmdb.py }
-              - { key: i18n.py, path: i18n.py }
-              - { key: notify.py, path: notify.py }
-              - { key: netflix.py, path: netflix.py }
-              - { key: static-index.html, path: static/index.html }
-              - { key: static-app.js, path: static/app.js }
-              - { key: static-style.css, path: static/style.css }
-              - { key: static-favicon.svg, path: static/favicon.svg }
-              - { key: static-apple-touch-icon.png, path: static/apple-touch-icon.png }
-              - { key: static-tmdb.svg, path: static/tmdb.svg }
-              - { key: static-lang-en.js, path: static/lang/en.js }
-              - { key: static-lang-de.js, path: static/lang/de.js }
+          projected:
+            sources:
+              - configMap:
+                  name: moviesheet-app
+                  items:
+                    - { key: __init__.py, path: __init__.py }
+                    - { key: server.py, path: server.py }
+                    - { key: db.py, path: db.py }
+                    - { key: logic.py, path: logic.py }
+                    - { key: tmdb.py, path: tmdb.py }
+                    - { key: i18n.py, path: i18n.py }
+                    - { key: notify.py, path: notify.py }
+                    - { key: netflix.py, path: netflix.py }
+              - configMap:
+                  name: moviesheet-static
+                  items:
+                    - { key: static-index.html, path: static/index.html }
+                    - { key: static-app.js, path: static/app.js }
+                    - { key: static-style.css, path: static/style.css }
+                    - { key: static-favicon.svg, path: static/favicon.svg }
+                    - { key: static-apple-touch-icon.png, path: static/apple-touch-icon.png }
+                    - { key: static-tmdb.svg, path: static/tmdb.svg }
+                    - { key: static-lang-en.js, path: static/lang/en.js }
+                    - { key: static-lang-de.js, path: static/lang/de.js }
         - name: data
           persistentVolumeClaim:
             claimName: moviesheet-data

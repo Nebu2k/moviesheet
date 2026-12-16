@@ -429,6 +429,43 @@ class KubernetesBaseTest(unittest.TestCase):
         self.assertEqual(files, set(sources.values()), 'kustomization.yaml configMapGenerator')
         self.assertEqual(set(sources), items, 'volume items in deploy/kubernetes/deployment.yaml')
 
+    @staticmethod
+    def annotation_size(files):
+        """Bytes a ConfigMap of these files takes in the last-applied
+        annotation: JSON as Go writes it (<, > and & as \\u003c and so on),
+        binary files in base64."""
+        import base64
+        data = {}
+        for key, path in files.items():
+            raw = path.read_bytes()
+            try:
+                data[key] = raw.decode('utf-8')
+            except UnicodeDecodeError:
+                data[key] = base64.b64encode(raw).decode()
+        escaped = sum(text.count(c) for text in data.values() for c in '<>&')
+        return len(json.dumps(data, ensure_ascii=False).encode()) + 5 * escaped
+
+    def test_each_configmap_stays_well_below_the_annotation_limit(self):
+        # A client-side apply (kubectl apply -k, Argo CD without
+        # ServerSideApply) copies each object into an annotation of at most
+        # 262144 bytes. v1.2.4 had every file in one ConfigMap and outgrew it:
+        # the sync failed and the pod waited for a ConfigMap that never came.
+        import re
+        root = Path(__file__).resolve().parent.parent
+        groups, name = {}, None
+        for line in (root / 'kustomization.yaml').read_text().splitlines():
+            if m := re.match(r'^  - name: ([\w-]+)$', line):
+                name = m[1]
+            elif m := re.match(r'^\s+- ([\w.-]+)=(app/\S+)$', line):
+                groups.setdefault(name, {})[m[1]] = root / m[2]
+        self.assertEqual({'moviesheet-app', 'moviesheet-static'}, set(groups))
+        for name, files in groups.items():
+            size = self.annotation_size(files)
+            self.assertLess(size, 200_000, f'{name} takes {size} bytes as an annotation: split it further')
+        everything = {k: v for files in groups.values() for k, v in files.items()}
+        self.assertGreater(self.annotation_size(everything), 250_000,
+                           'the measure must catch the single ConfigMap of v1.2.4')
+
 
 class NoticeTest(unittest.TestCase):
     def test_only_services_that_are_new_count(self):
