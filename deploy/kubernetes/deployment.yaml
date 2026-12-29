@@ -92,6 +92,7 @@ spec:
                   items:
                     - { key: __init__.py, path: __init__.py }
                     - { key: server.py, path: server.py }
+                    - { key: auth.py, path: auth.py }
                     - { key: db.py, path: db.py }
                     - { key: logic.py, path: logic.py }
                     - { key: tmdb.py, path: tmdb.py }

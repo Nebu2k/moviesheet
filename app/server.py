@@ -6,6 +6,7 @@
 Standard library only. Optional: TMDB_TOKEN (posters, search, streaming).
 """
 import contextlib
+import html
 import json
 import mimetypes
 import os
@@ -19,7 +20,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
-from . import db, i18n, logic, netflix, notify, tmdb
+from . import auth, db, i18n, logic, netflix, notify, tmdb
 
 STATIC = Path(__file__).parent / 'static'
 REGION = tmdb.REGION
@@ -33,8 +34,8 @@ NOTICE_DAYS = 2  # a notice the webhook did not take by then is dropped
 NOTICE_KEEP_DAYS = 30  # how long /api/notices has a notice for the app
 # Raised when the JSON API gains something the iPhone app relies on, so the
 # app can tell a server that is too old from one that fails.
-# 1: /api/notices.
-API_VERSION = 1
+# 1: /api/notices. 2: signing in, "login" in the state.
+API_VERSION = 2
 SERIES_TTL = timedelta(days=1)
 AGE_TTL = timedelta(days=30)
 KINDS = ('film', 'serie')
@@ -43,6 +44,9 @@ IMPORT_BODY = 8 * 1024 * 1024
 
 LOCK = threading.Lock()
 CON = None
+LOGIN = None  # the auth.Provider, None without a login
+REQUEST = threading.local()  # .session: who is asking, with a login
+APP_CALLBACK = 'com.seb-it.moviesheet:/auth'  # where the iPhone app waits for its code
 CATALOG = {'at': None, 'items': []}
 DISCOVER = {}  # (kind, page, max_rating) -> (fetched, hits, total_pages)
 AGES = {}  # (kind, tmdb_id) -> (fetched, age rating), for catching up
@@ -116,10 +120,45 @@ def ladder(kind):
     return have or []
 
 
+def login_state():
+    """Who is signed in on this device, null without a login. account is
+    null for the link from the command line; ask: they have not said yet
+    which person they are."""
+    if not LOGIN:
+        return None
+    s = REQUEST.session
+    return {'session': s['id'], 'account': s['account'], 'person': s['person'],
+            'ask': s['account_id'] is not None and not s['asked']}
+
+
+def get_sessions(_q, _b):
+    """The signed-in devices of the household."""
+    need(LOGIN, 'Not found', HTTPStatus.NOT_FOUND)
+    keys = ('id', 'kind', 'device', 'account', 'created_at', 'used_at')
+    return {'items': [{k: s[k] for k in keys} for s in db.sessions(CON, LOGIN.issuer)], 'current': REQUEST.session['id']}
+
+
+def delete_session(session_id):
+    """Signs a device out. Anyone signed in may: there are no roles."""
+    need(LOGIN, 'Not found', HTTPStatus.NOT_FOUND)
+    return {'deleted': db.delete_session(CON, session_id)}
+
+
+def put_account(_q, b):
+    """Which person the account is: a name, or null for none of them."""
+    need(LOGIN and REQUEST.session['account_id'] is not None, 'Not found', HTTPStatus.NOT_FOUND)
+    name = b.get('person')
+    p = db.person_by_name(CON, name) if isinstance(name, str) else None
+    need(p or name is None, 'Unknown person: {name}', name=name)
+    db.set_account_person(CON, REQUEST.session['account_id'], p['id'] if p else None)
+    REQUEST.session = {**REQUEST.session, 'person': p['name'] if p else None, 'asked': 1}
+    return get_state({}, {})
+
+
 def get_state(_q, _b):
     people = [{**p, 'usage': db.person_usage(CON, p['id'])} for p in db.people(CON)]
-    return {'api': API_VERSION, 'people': people, 'tmdb': tmdb.enabled(), 'region': REGION, 'ratings': ladder('film'),
-            'price_search': PRICE_SEARCH.get(REGION), 'years': db.viewing_years(CON), **settings()}
+    return {'api': API_VERSION, 'login': login_state(), 'people': people, 'tmdb': tmdb.enabled(), 'region': REGION,
+            'ratings': ladder('film'), 'price_search': PRICE_SEARCH.get(REGION), 'years': db.viewing_years(CON), **settings()}
 
 
 def get_review(q, _b):
@@ -406,6 +445,11 @@ def send_notices():
             db.mark_sent(CON, covered)
 
 
+def prune_logins():
+    with LOCK:
+        db.prune_logins(CON)
+
+
 def prune_notices():
     before = (datetime.now(timezone.utc) - timedelta(days=NOTICE_KEEP_DAYS)).replace(microsecond=0).isoformat()
     with LOCK:
@@ -458,6 +502,7 @@ def refresh_loop():
         refresh_series()
         warm_providers()
         prune_notices()
+        prune_logins()
         send_notices()
         threading.Event().wait(3600)
 
@@ -844,7 +889,40 @@ ROUTES = [
     ('PUT', r'/api/settings', put_settings),
     ('GET', r'/api/provider-catalog', get_provider_catalog),
     ('GET', r'/api/notices', get_notices),
+    ('GET', r'/api/sessions', get_sessions),
+    ('DELETE', r'/api/sessions/(\d+)', lambda m, q, b: delete_session(int(m[1]))),
+    ('PUT', r'/api/account', put_account),
 ]
+
+
+def device_name(agent):
+    """'Safari, iPhone' from a User-Agent, for the list of devices."""
+    first = lambda pairs: next((name for mark, name in pairs if mark in agent), None)
+    browser = first((('Edg', 'Edge'), ('OPR', 'Opera'), ('Firefox', 'Firefox'), ('FxiOS', 'Firefox'), ('CriOS', 'Chrome'),
+                     ('Chrome', 'Chrome'), ('Safari', 'Safari')))
+    system = first((('iPhone', 'iPhone'), ('iPad', 'iPad'), ('Android', 'Android'), ('Mac OS', 'Mac'),
+                    ('Windows', 'Windows'), ('Linux', 'Linux')))
+    return ', '.join(x for x in (browser, system) if x) or 'Browser'
+
+
+PAGE = """<!doctype html>
+<html lang="{lang}">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>MovieSheet</title>
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <main class="wrap signin">
+    <h1><img class="logo" src="/favicon.svg" alt=""> MovieSheet</h1>
+    <p>{text}</p>
+    {action}
+  </main>
+</body>
+</html>
+"""
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -854,27 +932,181 @@ class Handler(BaseHTTPRequestHandler):
         if os.environ.get('MOVIESHEET_QUIET') != '1':
             super().log_message(fmt, *args)
 
-    def _send(self, status, body, ctype='application/json; charset=utf-8'):
+    def log_request(self, code='-', size='-'):
+        # The codes of a login stay out of the log.
+        line = re.sub(r'^(\S+ /auth/[^ ?]*)\?\S*', r'\1', self.requestline)
+        self.log_message('"%s" %s %s', line, str(int(code)) if isinstance(code, HTTPStatus) else str(code), str(size))
+
+    def _send(self, status, body, ctype='application/json; charset=utf-8', headers=()):
         data = body if isinstance(body, bytes) else json.dumps(body, ensure_ascii=False).encode()
         self.send_response(status)
         self.send_header('Content-Type', ctype)
         self.send_header('Content-Length', str(len(data)))
-        self.send_header('Cache-Control', 'no-cache')
+        self.send_header('Cache-Control', 'no-store' if self.path.startswith('/auth/') else 'no-cache')
         self.send_header('X-Content-Type-Options', 'nosniff')
         self.send_header('Referrer-Policy', 'no-referrer')
         self.send_header('Content-Security-Policy', "default-src 'self'; img-src 'self' https://image.tmdb.org data:; "
                          "style-src 'self'; script-src 'self'; frame-ancestors 'none'")
+        for name, value in headers:
+            self.send_header(name, value)
         self.end_headers()
         if self.command != 'HEAD':
             self.wfile.write(data)
 
+    def _text(self, template, **params):
+        return i18n.text(i18n.language(self.headers.get('Accept-Language')), template, params)
+
     def _error(self, status, template, **params):
-        lang = i18n.language(self.headers.get('Accept-Language'))
-        return self._send(status, {'error': i18n.text(lang, template, params)})
+        return self._send(status, {'error': self._text(template, **params)})
+
+    # ---------- login ----------
+
+    def _cookie(self, name):
+        for part in self.headers.get('Cookie', '').split(';'):
+            key, _, value = part.strip().partition('=')
+            if key == name:
+                return value
+        return None
+
+    def _session(self):
+        """The session of this request, None without a valid one."""
+        scheme, _, token = self.headers.get('Authorization', '').partition(' ')
+        if scheme.lower() != 'bearer':
+            token = self._cookie(LOGIN.cookie)
+        if not token:
+            return None
+        with LOCK:
+            return db.use_session(CON, auth.digest(token.strip()), LOGIN.issuer)
+
+    def _from_elsewhere(self):
+        """A write another site makes this browser send. SameSite=Lax stops
+        other domains, this the other hosts of the same one."""
+        site = self.headers.get('Sec-Fetch-Site')
+        if site:
+            return site not in ('same-origin', 'none')
+        return self.headers.get('Origin', LOGIN.origin) != LOGIN.origin
+
+    def _page(self, status, template, action='', headers=(), **params):
+        """A page of its own around the login; action is HTML."""
+        body = PAGE.format(lang=i18n.language(self.headers.get('Accept-Language')),
+                           text=html.escape(self._text(template, **params)), action=action)
+        return self._send(status, body.encode(), 'text/html; charset=utf-8', headers)
+
+    def _button(self, label, href):
+        return f'<p><a class="button primary" href="{html.escape(href)}">{html.escape(self._text(label))}</a></p>'
+
+    def _start_session(self, account_id):
+        """The headers that sign this browser in; its earlier session ends."""
+        token, old = auth.new_token(), self._cookie(LOGIN.cookie)
+        with LOCK:
+            if old and (s := db.use_session(CON, auth.digest(old), LOGIN.issuer)):
+                db.delete_session(CON, s['id'])
+            db.add_session(CON, auth.digest(token), account_id, 'web', device_name(self.headers.get('User-Agent', '')))
+        # Browsers keep a cookie 400 days at most; the session ends earlier.
+        return [('Set-Cookie', LOGIN.set_cookie(LOGIN.cookie, token, 400 * 86400)), ('Location', '/')]
+
+    def _auth(self, method):
+        """The way in, open to everyone: login and callback for the provider,
+        link for the one from the command line, token for the iPhone app."""
+        url = urlparse(self.path)
+        q = {k: v[-1] for k, v in parse_qs(url.query).items()}
+        step = {('GET', '/auth/login'): self._auth_login, ('GET', '/auth/callback'): self._auth_callback,
+                ('GET', '/auth/link'): self._auth_link, ('POST', '/auth/link'): self._auth_link_use,
+                ('POST', '/auth/token'): self._auth_token}.get((method, url.path)) if LOGIN else None
+        if not step:
+            return self._send(HTTPStatus.NOT_FOUND, b'not found\n', 'text/plain')
+        try:
+            return step(q)
+        except auth.LoginError as e:
+            self.log_message('Login: %s', e)
+            if step == self._auth_token:
+                return self._error(e.status, e.template)
+            return self._page(e.status, e.template, self._button('Start again', '/'))
+
+    def _auth_login(self, q):
+        """Off to the provider. What has to come back unchanged waits in a
+        cookie. challenge: the iPhone app asks, for a code only it can use."""
+        app = q.get('challenge')
+        if app is not None and not re.fullmatch(r'[A-Za-z0-9_-]{43}', app):
+            raise auth.LoginError(auth.STALE)
+        flow = {'state': auth.new_token(), 'nonce': auth.new_token(), 'verifier': auth.new_token(),
+                'challenge': app, 'device': q.get('device', '')[:60]}
+        target = LOGIN.authorize_url(flow['state'], flow['nonce'], flow['verifier'])
+        cookie = LOGIN.set_cookie(LOGIN.login_cookie, auth.b64(json.dumps(flow).encode()), auth.CODE_MINUTES * 60)
+        return self._send(HTTPStatus.FOUND, b'', 'text/plain', [('Set-Cookie', cookie), ('Location', target)])
+
+    def _auth_callback(self, q):
+        try:
+            flow = json.loads(auth.unb64(self._cookie(LOGIN.login_cookie) or ''))
+            state = flow['state']
+        except (KeyError, TypeError, ValueError):
+            raise auth.LoginError(auth.STALE, 'callback without its cookie') from None
+        if not auth.same(q.get('state', ''), state):
+            raise auth.LoginError(auth.STALE, 'callback with another state')
+        if 'iss' in q and q['iss'].rstrip('/') != LOGIN.issuer:
+            raise auth.LoginError(auth.ODD, f"callback from the issuer {q['iss']}")
+        if 'code' not in q:
+            raise auth.LoginError(auth.DENIED, f"{q.get('error')} {q.get('error_description', '')}", HTTPStatus.FORBIDDEN)
+        issuer, subject, name = LOGIN.identity(q['code'], flow['verifier'], flow['nonce'])
+        with LOCK:
+            account_id = db.sign_in(CON, issuer, subject, name)
+        done = ('Set-Cookie', LOGIN.set_cookie(LOGIN.login_cookie, '', 0))
+        if not flow['challenge']:
+            return self._send(HTTPStatus.FOUND, b'', 'text/plain', [done, *self._start_session(account_id)])
+        code = auth.new_token()
+        with LOCK:
+            db.add_code(CON, auth.digest(code), 'app', auth.CODE_MINUTES, account_id, flow['challenge'], flow['device'] or 'iPhone')
+        # A tap, not a redirect: nobody gets a phone signed in unasked.
+        return self._page(HTTPStatus.OK, 'Signed in as {name}. Continue in the MovieSheet app?',
+                          self._button('Open the app', f'{APP_CALLBACK}?code={code}'), [done], name=name)
+
+    def _auth_link(self, q):
+        """A button, so that a preview of the link does not use it up."""
+        form = (f'<form method="post" action="/auth/link"><input type="hidden" name="code" value="{html.escape(q.get("code", ""))}">'
+                f'<button class="primary">{html.escape(self._text("Sign in"))}</button></form>')
+        return self._page(HTTPStatus.OK, 'This link signs this browser in, once.', form)
+
+    def _auth_link_use(self, _q):
+        form = parse_qs(self._read(auth.MAX_ANSWER).decode(errors='replace'))
+        with LOCK:
+            row = db.take_code(CON, auth.digest(form.get('code', [''])[0]), 'link')
+        if not row:
+            raise auth.LoginError(auth.STALE, 'one-time link used or expired')
+        return self._send(HTTPStatus.SEE_OTHER, b'', 'text/plain', self._start_session(None))
+
+    def _auth_token(self, _q):
+        """The iPhone app trades its code for a token."""
+        try:
+            b = json.loads(self._read(MAX_BODY))
+            code, verifier = str(b['code']), str(b['verifier'])
+        except (KeyError, TypeError, ValueError):
+            raise auth.LoginError(auth.STALE, 'token request without code and verifier') from None
+        with LOCK:
+            row = db.take_code(CON, auth.digest(code), 'app')
+            if not row or not auth.same(auth.challenge(verifier), row['challenge']):
+                raise auth.LoginError(auth.STALE, 'app code used, expired or of another device')
+            token = auth.new_token()
+            db.add_session(CON, auth.digest(token), row['account_id'], 'app', row['device'])
+        return self._send(HTTPStatus.OK, {'token': token})
+
+    def _read(self, limit):
+        length = self.headers.get('Content-Length') or ''
+        return self.rfile.read(min(int(length), limit) if length.isdecimal() else 0)
+
+    # ---------- API and files ----------
 
     def _api(self, method):
         url = urlparse(self.path)
         q = {k: v[-1] for k, v in parse_qs(url.query).items()}
+        if LOGIN:
+            REQUEST.session = self._session()
+            if not REQUEST.session:
+                self._read(MAX_BODY)
+                return self._send(HTTPStatus.UNAUTHORIZED, {
+                    'error': self._text('Please sign in. The iPhone app needs its latest version for that.'),
+                    'login': f'{LOGIN.url}/auth/login'}, headers=[('WWW-Authenticate', 'Bearer')])
+            if method != 'GET' and self._from_elsewhere():
+                return self._error(HTTPStatus.FORBIDDEN, 'Not from this page')
         for verb, pattern, fn in ROUTES:
             m = re.fullmatch(pattern, url.path)
             if verb != method or not m:
@@ -915,13 +1147,15 @@ class Handler(BaseHTTPRequestHandler):
         return self._send(HTTPStatus.OK, target.read_bytes(), ctype)
 
     def do_GET(self):
+        if self.path.startswith('/auth/'):
+            return self._auth('GET')
         return self._api('GET') if self.path.startswith('/api/') else self._static()
 
     def do_HEAD(self):
         return self.do_GET()
 
     def do_POST(self):
-        return self._api('POST')
+        return self._auth('POST') if self.path.startswith('/auth/') else self._api('POST')
 
     def do_PUT(self):
         return self._api('PUT')
@@ -931,7 +1165,8 @@ class Handler(BaseHTTPRequestHandler):
 
 
 def make_server(db_path, host='127.0.0.1', port=8080):
-    global CON
+    global CON, LOGIN
+    LOGIN = auth.from_env()
     Path(db_path).parent.mkdir(parents=True, exist_ok=True)
     CON = db.connect(db_path)
     return ThreadingHTTPServer((host, port), Handler)
@@ -942,7 +1177,7 @@ def main():
     port = int(os.environ.get('MOVIESHEET_PORT', '8080'))
     srv = make_server(os.environ.get('MOVIESHEET_DB', 'data/moviesheet.db'), host, port)
     threading.Thread(target=refresh_loop, daemon=True).start()
-    print(f'MovieSheet on http://{host}:{port}  (TMDB: {"on" if tmdb.enabled() else "off"})', flush=True)
+    print(f'MovieSheet on http://{host}:{port}  (TMDB: {"on" if tmdb.enabled() else "off"}, login: {"on" if LOGIN else "off"})', flush=True)
     try:
         srv.serve_forever()
     except KeyboardInterrupt:

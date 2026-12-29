@@ -26,6 +26,7 @@ configMapGenerator:
     files:
       - __init__.py=app/__init__.py
       - server.py=app/server.py
+      - auth.py=app/auth.py
       - db.py=app/db.py
       - logic.py=app/logic.py
       - tmdb.py=app/tmdb.py

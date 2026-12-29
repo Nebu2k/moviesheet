@@ -17,6 +17,8 @@
   const PERSON_TONES = 8;
   // Dated evenings a year needs before the review opens with it.
   const REVIEW_MIN = 10;
+  // Where the page was before the login, for the way back.
+  const BACK_KEY = 'moviesheet.back';
   const state = { tab: 'watched', who: [], kind: 'all', q: '', info: null, welcome: false };
 
   // ---------- language ----------
@@ -96,11 +98,29 @@
     return node;
   }
 
+  class SignedOut extends Error {}
+
+  // The way in instead of the shelf: nobody is signed in, or no longer.
+  function showLogin(url) {
+    renders += 1;
+    document.body.classList.add('signed-out');
+    for (const d of document.querySelectorAll('dialog[open]')) d.close();
+    $('view').replaceChildren(h('section', { class: 'welcome' },
+      h('h2', {}, t('login_title')), h('p', {}, t('login_text')),
+      h('p', {}, h('a', { class: 'button primary', href: url, onclick: () => {
+        try { sessionStorage.setItem(BACK_KEY, location.hash); } catch { /* starts at the first tab */ }
+      } }, t('login_button')))));
+  }
+
   async function api(method, path, body) {
     const headers = { 'Accept-Language': lang.code };
     if (body) headers['Content-Type'] = 'application/json';
     const res = await fetch(path, { method, headers, body: body ? JSON.stringify(body) : undefined });
     const data = await res.json().catch(() => ({}));
+    if (res.status === 401 && data.login) {
+      showLogin(data.login);
+      throw new SignedOut(data.error);
+    }
     if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
     return data;
   }
@@ -242,9 +262,12 @@
   const outdated = (seq) => seq !== renders;
 
   function render() {
+    if (document.body.classList.contains('signed-out')) return;
     const seq = ++renders;
-    $('filters').hidden = $('who-hint').hidden = state.welcome;
+    const asking = !state.welcome && state.info.login?.ask;
+    $('filters').hidden = $('who-hint').hidden = state.welcome || asking;
     if (state.welcome) renderWelcome();
+    else if (asking) renderWhoAmI();
     else {
       renderFilters();
       if (state.tab === 'recommendations') renderRecommendations(seq);
@@ -265,6 +288,28 @@
     $('view').replaceChildren(h('section', { class: 'welcome' },
       h('h2', {}, t('welcome_title')), h('p', {}, t('welcome_text')),
       peopleEditor(renderWelcome), h('div', { class: 'actions' }, go)));
+  }
+
+  // Asked once per account: which person on the shelf it is.
+  function renderWhoAmI() {
+    const err = h('p', { class: 'error', role: 'alert' });
+    const choose = async (person) => {
+      try {
+        state.info = await api('PUT', '/api/account', { person });
+        if (person) {
+          state.who = [person];
+          store.set(WHO_KEY, JSON.stringify(state.who));
+        }
+        buildFilters();
+        render();
+      } catch (e) { err.textContent = e.message; }
+    };
+    $('view').replaceChildren(h('section', { class: 'welcome' },
+      h('h2', {}, t('whoami_title')), h('p', {}, t('whoami_text')),
+      h('div', { class: 'pills' },
+        names().map((n) => h('button', { type: 'button', class: `pill ${tone(n)}`, onclick: () => choose(n) }, avatar(n), n)),
+        h('button', { type: 'button', class: 'pill', onclick: () => choose(null) }, t('whoami_nobody'))),
+      err));
   }
 
   // ---------- lists ----------
@@ -881,10 +926,49 @@
     $('settings-close').addEventListener('click', close);
     dlg.addEventListener('close', () => { buildFilters(); render(); });
     $('settings-open').addEventListener('click', () => {
+      renderLoginSettings();
       renderPeopleSettings();
       renderStreamingSettings();
       renderLanguageSettings();
       dlg.showModal();
+    });
+  }
+
+  // Who is signed in here, and the household's devices; only with a login.
+  async function renderLoginSettings() {
+    const box = $('settings-login');
+    const me = state.info.login;
+    box.hidden = !me;
+    if (!me) return;
+    const err = h('p', { class: 'error', role: 'alert' });
+    const attempt = async (call) => {
+      try { await call(); } catch (e) { err.textContent = e.message; }
+    };
+    const head = h('h3', {}, t('login'));
+    const list = h('ul', { class: 'people-list' });
+    const out = h('button', { type: 'button', onclick: () => attempt(async () => {
+      await api('DELETE', `/api/sessions/${me.session}`);
+      await api('GET', '/api/state');
+    }) }, t('sign_out'));
+    const select = me.account == null ? null : h('select', { id: 'whoami-select', onchange: (e) => attempt(async () => {
+      state.info = await api('PUT', '/api/account', { person: e.target.value || null });
+    }) },
+    h('option', { value: '', selected: !me.person }, t('whoami_nobody')),
+    people().map((p) => h('option', { value: p.name, selected: p.name === me.person }, p.name)));
+    box.replaceChildren(head,
+      h('div', { class: 'login-row' }, h('span', {}, me.account == null ? t('signed_in_by_link') : t('signed_in_as', me.account)), out),
+      select ? h('div', { class: 'login-row' }, h('label', { for: 'whoami-select' }, t('whoami_label')), select) : '',
+      h('p', { class: 'small muted' }, t('devices_hint')), list, err);
+    await attempt(async () => {
+      const { items, current } = await api('GET', '/api/sessions');
+      list.replaceChildren(...items.map((s) => h('li', { class: 'device-row' },
+        h('span', {}, h('strong', {}, s.kind === 'app' ? t('device_app', s.device) : s.device), ` ${s.account ?? t('device_link')}`,
+          h('span', { class: 'small muted' }, s.id === current ? t('device_here') : t('device_used', fmtDay(s.used_at.slice(0, 10))))),
+        s.id === current ? null : h('button', { type: 'button', class: 'danger', 'aria-label': t('device_remove', s.device, s.account ?? t('device_link')),
+          onclick: () => attempt(async () => {
+            await api('DELETE', `/api/sessions/${s.id}`);
+            await renderLoginSettings();
+          }) }, t('sign_out')))));
     });
   }
 
@@ -1008,6 +1092,7 @@
       useLanguage();
       renderFoot();
       buildFilters();
+      renderLoginSettings();
       renderPeopleSettings();
       renderStreamingSettings();
       renderLanguageSettings();
@@ -1286,7 +1371,13 @@
     state.info = await api('GET', '/api/state');
     // No people yet: a new installation asks for them first.
     state.welcome = !people().length;
-    try { state.who = JSON.parse(store.get(WHO_KEY)) || []; } catch { state.who = []; }
+    const me = state.info.login?.person;
+    try { state.who = JSON.parse(store.get(WHO_KEY)) || (me ? [me] : []); } catch { state.who = []; }
+    try {
+      const back = sessionStorage.getItem(BACK_KEY);
+      sessionStorage.removeItem(BACK_KEY);
+      if (back && !location.hash) history.replaceState(null, '', back);
+    } catch { /* starts at the first tab */ }
     if (KINDS.includes(store.get(KIND_KEY))) state.kind = store.get(KIND_KEY);
     readHash();
     buildFilters();
@@ -1312,6 +1403,7 @@
 
   useLanguage();
   start().catch((e) => {
+    if (e instanceof SignedOut) return;
     $('view').replaceChildren(message(t('load_failed', e.message), 'error'));
   });
 })();

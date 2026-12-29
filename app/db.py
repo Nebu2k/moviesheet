@@ -110,12 +110,48 @@ CREATE TABLE IF NOT EXISTS setting (
   key TEXT PRIMARY KEY,
   value TEXT NOT NULL
 );
+-- Only with a login (app/auth.py). Whoever signed in: issuer and subject
+-- are the only claims that identify someone (OpenID Connect Core, 5.7).
+-- person_id: who they are on the shelf, by their own choice; it presets
+-- filters and grants nothing. asked: they made that choice.
+CREATE TABLE IF NOT EXISTS account (
+  id INTEGER PRIMARY KEY,
+  issuer TEXT NOT NULL,
+  subject TEXT NOT NULL,
+  name TEXT NOT NULL,
+  person_id INTEGER REFERENCES person(id) ON DELETE SET NULL,
+  asked INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL,
+  UNIQUE (issuer, subject)
+);
+-- A signed-in browser or iPhone, by the hash of its token. account_id is
+-- NULL for one that came in with the link from the command line.
+CREATE TABLE IF NOT EXISTS session (
+  id INTEGER PRIMARY KEY,
+  token_hash TEXT NOT NULL UNIQUE,
+  account_id INTEGER REFERENCES account(id) ON DELETE CASCADE,
+  kind TEXT NOT NULL CHECK (kind IN ('web', 'app')),
+  device TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  used_at TEXT NOT NULL
+);
+-- Codes for one use within minutes, by their hash: 'link' from the command
+-- line, 'app' for the iPhone app, which has to know the challenge's verifier.
+CREATE TABLE IF NOT EXISTS login_code (
+  code_hash TEXT PRIMARY KEY,
+  kind TEXT NOT NULL CHECK (kind IN ('link', 'app')),
+  account_id INTEGER REFERENCES account(id) ON DELETE CASCADE,
+  challenge TEXT,
+  device TEXT,
+  expires_at TEXT NOT NULL
+);
 CREATE INDEX IF NOT EXISTS viewing_movie ON viewing(movie_id);
 CREATE INDEX IF NOT EXISTS viewing_person_person ON viewing_person(person_id);
 """
 
-def now_iso():
-    return datetime.now(timezone.utc).replace(microsecond=0).isoformat()
+def now_iso(**ahead):
+    """The time as it is stored; now_iso(days=-3) is three days ago."""
+    return (datetime.now(timezone.utc) + timedelta(**ahead)).replace(microsecond=0).isoformat()
 
 
 def connect(path):
@@ -641,3 +677,71 @@ def delete_viewings_of(con, movie_id, viewing_ids):
     """Only viewings of that title, for undoing a catch-up answer."""
     with con:
         con.executemany('DELETE FROM viewing WHERE id = ? AND movie_id = ?', [(v, movie_id) for v in viewing_ids])
+
+
+# ---------- login ----------
+
+SESSION_DAYS = 90  # signed in for this long after the last use
+
+
+def sign_in(con, issuer, subject, name):
+    """The account of this identity, created at its first login."""
+    with con:
+        con.execute('INSERT INTO account(issuer, subject, name, created_at) VALUES (?, ?, ?, ?) '
+                    'ON CONFLICT(issuer, subject) DO UPDATE SET name = excluded.name', (issuer, subject, name, now_iso()))
+    return con.execute('SELECT id FROM account WHERE issuer = ? AND subject = ?', (issuer, subject)).fetchone()['id']
+
+
+def set_account_person(con, account_id, person_id):
+    with con:
+        con.execute('UPDATE account SET person_id = ?, asked = 1 WHERE id = ?', (person_id, account_id))
+
+
+def add_session(con, token_hash, account_id, kind, device):
+    with con:
+        con.execute('INSERT INTO session(token_hash, account_id, kind, device, created_at, used_at) VALUES (?, ?, ?, ?, ?, ?)',
+                    (token_hash, account_id, kind, device, now_iso(), now_iso()))
+
+
+def sessions(con, issuer):
+    """Every session still valid, the last used first. Those of another
+    provider than the current one do not count."""
+    return [dict(r) for r in con.execute(
+        'SELECT s.id, s.token_hash, s.account_id, s.kind, s.device, s.created_at, s.used_at, a.name AS account, a.asked, '
+        'p.name AS person FROM session s LEFT JOIN account a ON a.id = s.account_id LEFT JOIN person p ON p.id = a.person_id '
+        'WHERE s.used_at > ? AND (s.account_id IS NULL OR a.issuer = ?) ORDER BY s.used_at DESC, s.id DESC',
+        (now_iso(days=-SESSION_DAYS), issuer))]
+
+
+def use_session(con, token_hash, issuer):
+    """The valid session of a token, or None. Notes the use, once an hour."""
+    s = next((s for s in sessions(con, issuer) if s['token_hash'] == token_hash), None)
+    if s and s['used_at'] < now_iso(hours=-1):
+        with con:
+            con.execute('UPDATE session SET used_at = ? WHERE id = ?', (now_iso(), s['id']))
+    return s
+
+
+def delete_session(con, session_id):
+    with con:
+        return con.execute('DELETE FROM session WHERE id = ?', (session_id,)).rowcount
+
+
+def add_code(con, code_hash, kind, minutes, account_id=None, challenge=None, device=None):
+    with con:
+        con.execute('INSERT INTO login_code VALUES (?, ?, ?, ?, ?, ?)',
+                    (code_hash, kind, account_id, challenge, device, now_iso(minutes=minutes)))
+
+
+def take_code(con, code_hash, kind):
+    """The code's row, once and only while it is valid, else None."""
+    row = con.execute('SELECT * FROM login_code WHERE code_hash = ? AND kind = ?', (code_hash, kind)).fetchone()
+    with con:
+        con.execute('DELETE FROM login_code WHERE code_hash = ? AND kind = ?', (code_hash, kind))
+    return dict(row) if row and row['expires_at'] > now_iso() else None
+
+
+def prune_logins(con):
+    with con:
+        con.execute('DELETE FROM session WHERE used_at <= ?', (now_iso(days=-SESSION_DAYS),))
+        con.execute('DELETE FROM login_code WHERE expires_at <= ?', (now_iso(),))

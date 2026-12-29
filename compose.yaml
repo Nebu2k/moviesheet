@@ -5,7 +5,7 @@
 #
 # Settings go into a .env file next to this one (TMDB_TOKEN=..., and
 # MOVIESHEET_REGION / MOVIESHEET_LANGUAGE outside Germany, MOVIESHEET_NOTIFY_URL
-# and MOVIESHEET_URL for notifications).
+# and MOVIESHEET_URL for notifications, MOVIESHEET_OIDC_* for a login).
 services:
   moviesheet:
     image: python:3.15.2-slim-trixie
@@ -20,11 +20,15 @@ services:
       TMDB_TOKEN: ${TMDB_TOKEN:-}
       MOVIESHEET_NOTIFY_URL: ${MOVIESHEET_NOTIFY_URL:-}
       MOVIESHEET_URL: ${MOVIESHEET_URL:-}
+      MOVIESHEET_OIDC_ISSUER: ${MOVIESHEET_OIDC_ISSUER:-}
+      MOVIESHEET_OIDC_CLIENT_ID: ${MOVIESHEET_OIDC_CLIENT_ID:-}
+      MOVIESHEET_OIDC_CLIENT_SECRET: ${MOVIESHEET_OIDC_CLIENT_SECRET:-}
+      MOVIESHEET_OIDC_GROUP: ${MOVIESHEET_OIDC_GROUP:-}
       PYTHONDONTWRITEBYTECODE: "1"
     volumes:
       - ./app:/srv/app:ro
       - ./data:/data
-    # Reachable from your network. There is no login: keep it off the internet.
+    # Reachable from your network. Without a login keep it off the internet.
     ports:
       - "8080:8080"
     read_only: true

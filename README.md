@@ -21,11 +21,12 @@ you can support it through [GitHub Sponsors](https://github.com/sponsors/Nebu2k)
   where opinions differ. In December it opens with the year so far.
 - **Age limits** per person: catching up shows a kid only titles up to their
   age rating, and suggestions for a group keep to its strictest limit unless
-  you show all. A help, not parental control: there is no login.
+  you show all. A help, not parental control: anyone can pick anyone.
 - **Streaming offers** per title, with your services and shops ticked in the
   settings.
 - **Notifications** to a webhook when a title on a watchlist arrives on your
   services, or a series someone started gets a new season.
+- **Login**, if you want one, through your own OpenID Connect provider.
 
 ## Run it
 
@@ -87,11 +88,75 @@ kubectl -n moviesheet create secret generic moviesheet-tmdb --from-literal=token
 The volume uses the cluster's default storage class and holds the only copy
 of the database: back it up.
 
-## There is no login
+## Login
 
-Whoever reaches the page can change everything. Run MovieSheet in your home
-network or VPN, or behind a reverse proxy that asks for a login. Never put it
-on the internet as it is.
+Out of the box there is none: whoever reaches the page can change everything.
+Run MovieSheet like that in your home network or VPN only, never on the
+internet.
+
+With an OpenID Connect provider (Authelia, authentik, Keycloak, Pocket ID and
+others) the page and the API ask everyone to sign in. Register MovieSheet
+there as a confidential client:
+
+- redirect URI `https://films.example.org/auth/callback`, your address in front
+- authorization code flow with PKCE (`S256`)
+- scopes `openid` and `profile`, and `groups` if you want to ask for a group
+
+Then set all of these; with only some of them the server does not start:
+
+| Variable | |
+|---|---|
+| `MOVIESHEET_URL` | The page's address, with HTTPS |
+| `MOVIESHEET_OIDC_ISSUER` | The provider's issuer, such as `https://auth.example.org`. It has to be HTTPS. |
+| `MOVIESHEET_OIDC_CLIENT_ID`, `MOVIESHEET_OIDC_CLIENT_SECRET` | The client as registered |
+| `MOVIESHEET_OIDC_GROUP` | Optional: only accounts with this entry in their `groups` claim get in |
+
+**Who gets in is the provider's decision.** Use one that knows only your
+household, or name a group: with a provider where anyone can open an account,
+anyone could sign in.
+
+- **No roles**: everyone signed in can log and rate for everyone, as an evening
+  belongs to several people. After the first login the page asks which person
+  you are, to start with you selected.
+- **Sessions** last 90 days after their last use, whatever happens at the
+  provider. An account you lock there stays signed in here until you sign its
+  devices out in the settings (⚙), where all of them are listed.
+- **The iPhone app** signs in through the same client and gets a token of its
+  own. It needs a version with sign-in; an older one shows that it has to be
+  updated.
+- **When the provider is down**, whoever can run commands on the server gets a
+  link that signs one browser in, good for ten minutes:
+
+  ```sh
+  docker compose exec moviesheet python -m app.auth
+  kubectl -n moviesheet exec deploy/moviesheet -- python -m app.auth
+  ```
+
+- **Without a session** only `/healthz`, the files of the page (no data in
+  them) and the login itself answer.
+
+On Kubernetes, put the secret into a Secret and the variables into your
+overlay:
+
+```yaml
+patches:
+  - target: { kind: Deployment, name: moviesheet }
+    patch: |
+      - op: add
+        path: /spec/template/spec/containers/0/env/-
+        value: { name: MOVIESHEET_URL, value: "https://films.example.org" }
+      - op: add
+        path: /spec/template/spec/containers/0/env/-
+        value: { name: MOVIESHEET_OIDC_ISSUER, value: "https://auth.example.org" }
+      - op: add
+        path: /spec/template/spec/containers/0/env/-
+        value: { name: MOVIESHEET_OIDC_CLIENT_ID, value: moviesheet }
+      - op: add
+        path: /spec/template/spec/containers/0/env/-
+        value:
+          name: MOVIESHEET_OIDC_CLIENT_SECRET
+          valueFrom: { secretKeyRef: { name: moviesheet-oidc, key: client-secret } }
+```
 
 ## Away from home
 
@@ -118,7 +183,8 @@ Any other name needs HTTPS, as through a reverse proxy with a certificate.
 | `MOVIESHEET_REGION` | `DE` | Country for streaming offers and age ratings (ISO 3166-1: `US`, `GB`, `AT`, …) |
 | `MOVIESHEET_LANGUAGE` | `de-DE` | Language of titles, overviews and genres from TMDB (`en-US`, …). Stored with each title, so a change applies to titles added afterwards. |
 | `MOVIESHEET_NOTIFY_URL` | | Webhook for notifications: a JSON POST with `title`, `message`, `event` and `people`, plus `url` and `image` (the poster) when known. [Home Assistant](#notifications-in-home-assistant) and Gotify take it as it is. `python3 -m app.notify` sends a test. |
-| `MOVIESHEET_URL` | | The page's address, for links in notifications |
+| `MOVIESHEET_URL` | | The page's address, for links in notifications and for the [login](#login) |
+| `MOVIESHEET_OIDC_…` | | An optional [login](#login) |
 | `MOVIESHEET_DB` | `data/moviesheet.db` | Database file |
 | `MOVIESHEET_HOST`, `MOVIESHEET_PORT` | `127.0.0.1`, `8080` | Address to listen on |
 
@@ -178,8 +244,8 @@ kubectl -n moviesheet exec deploy/moviesheet -- python -m app.notify
 The iPhone app needs no webhook: it asks `GET /api/notices?since=<ISO time>`
 now and then and shows what is new for the person the phone belongs to. The
 server keeps notices 30 days, with or without `MOVIESHEET_NOTIFY_URL`.
-`GET /api/state` carries `api` (1 since the notices), so the app can
-tell an older server.
+`GET /api/state` carries `api` (1 since the notices, 2 since the login), so
+the app can tell an older server.
 
 ## TMDB and JustWatch
 
@@ -192,9 +258,11 @@ offers come from JustWatch through TMDB. Both are credited on the page.
 
 ```sh
 python3 -m unittest discover -s tests -t .     # no network
+python3 -m tests.provider 9000                 # a provider to try the login with
 ```
 
 - `app/server.py`: HTTP server and JSON API under `/api/`, serves the page
+- `app/auth.py`: the optional login, an OpenID Connect client
 - `app/db.py`: SQLite schema and queries, migrations on start
 - `app/logic.py`: suggestions, duplicates, grouping of streaming offers
 - `app/tmdb.py`: the optional TMDB client
