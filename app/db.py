@@ -125,9 +125,10 @@ CREATE TABLE IF NOT EXISTS account (
   UNIQUE (issuer, subject)
 );
 -- A signed-in browser or iPhone, by the hash of its token. account_id is
--- NULL for one that came in with the link from the command line.
+-- NULL for one that came in with the link from the command line. An id is
+-- never used again, so an old device list cannot sign out a newer device.
 CREATE TABLE IF NOT EXISTS session (
-  id INTEGER PRIMARY KEY,
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
   token_hash TEXT NOT NULL UNIQUE,
   account_id INTEGER REFERENCES account(id) ON DELETE CASCADE,
   kind TEXT NOT NULL CHECK (kind IN ('web', 'app')),

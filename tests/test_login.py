@@ -264,6 +264,13 @@ class LoginTest(LoginCase):
         self.browser.ask('DELETE', f"/api/sessions/{out['current']}")
         self.assertEqual(401, self.browser.ask('GET', '/api/state')[0])
 
+    def test_an_old_device_list_does_not_sign_out_a_newer_device(self):
+        self.browser.sign_in()
+        old = self.browser.ask('GET', '/api/sessions')[1]['current']
+        self.browser.ask('DELETE', f'/api/sessions/{old}')
+        self.browser.sign_in()
+        self.assertGreater(self.browser.ask('GET', '/api/sessions')[1]['current'], old)
+
     def test_signing_in_again_replaces_the_session(self):
         self.browser.sign_in()
         self.browser.sign_in()
